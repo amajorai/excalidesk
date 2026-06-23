@@ -14,7 +14,7 @@ import { sileo } from "sileo";
 import { ArchivePage } from "@/components/ArchivePage";
 import { BottomToolbar } from "@/components/BottomToolbar";
 import { CommandPalette } from "@/components/CommandPalette";
-import { ExcalidrawEditor } from "@/components/ExcalidrawEditor";
+import { ProjectEditor } from "@/components/editor/ProjectEditor";
 import { TabBar } from "@/components/editor/TabBar";
 import { FolderColorPicker } from "@/components/FolderColorPicker";
 import { Gallery } from "@/components/Gallery";
@@ -257,9 +257,10 @@ export default function App() {
                     className="relative flex flex-1 flex-col overflow-hidden rounded-xl border-2 border-border bg-background"
                     data-dialog-container={editorVisible ? "active" : undefined}
                   >
-                    {/* TODO(#6): load/persist the project's scene via the tab
-                        snapshot. For now every project tab opens a blank canvas. */}
-                    <ExcalidrawEditor key={editorTab.id} />
+                    <ProjectEditor
+                      key={editorTab.id}
+                      projectId={editorTab.thumbnailId}
+                    />
                   </div>
 
                   {editorRightPanel === "settings" && (

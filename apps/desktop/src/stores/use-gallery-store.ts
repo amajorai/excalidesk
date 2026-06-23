@@ -74,6 +74,7 @@ interface GalleryState {
     options?: { pages?: any[] }
   ) => Promise<string>;
   updateThumbnailName: (id: string, name: string) => Promise<void>;
+  touchUpdatedAt: (id: string) => Promise<void>;
   updateThumbnail: (id: string, dataUrl: string) => Promise<void>;
   setThumbnailFolder: (id: string, folderId: string | null) => Promise<void>;
   deleteThumbnail: (id: string) => Promise<void>;
@@ -421,6 +422,26 @@ export const useGalleryStore = create<GalleryState>()((set, get) => ({
       logger.info({ thumbnailId: id }, "[Gallery] Thumbnail name updated");
     } catch (error) {
       logger.error({ err: error }, "[Gallery] Failed to update name");
+      set({ dbError: String(error) });
+    }
+  },
+
+  touchUpdatedAt: async (id) => {
+    const now = Date.now();
+    set((state) => ({
+      thumbnails: state.thumbnails.map((t) =>
+        t.id === id ? { ...t, updatedAt: now } : t
+      ),
+    }));
+
+    try {
+      const database = await getDb();
+      await database.execute(
+        "UPDATE thumbnails SET updatedAt = $1 WHERE id = $2",
+        [now, id]
+      );
+    } catch (error) {
+      logger.error({ err: error }, "[Gallery] Failed to touch updatedAt");
       set({ dbError: String(error) });
     }
   },
