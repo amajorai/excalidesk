@@ -27,7 +27,6 @@ import { useAppUpdater } from "@/hooks/use-app-updater";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useWindowBounds } from "@/hooks/use-window-bounds";
 import { setAxiomLoggingEnabled } from "@/lib/logger";
-import { runMigrations } from "@/lib/migration";
 import { initPostHog, trackPage } from "@/lib/posthog";
 import * as sounds from "@/lib/sounds";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
@@ -97,17 +96,7 @@ export default function App() {
     useAppSettingsStore();
 
   useEffect(() => {
-    // App-data migration must finish first — it moves files from the old
-    // appdata dir to the current one. Reading settings before it completes can
-    // show stale data on upgrade from the rebranded build.
-    (async () => {
-      try {
-        await runMigrations();
-      } catch {
-        // best-effort migration; still load settings
-      }
-      loadSettings();
-    })();
+    loadSettings();
   }, [loadSettings]);
 
   useEffect(() => {

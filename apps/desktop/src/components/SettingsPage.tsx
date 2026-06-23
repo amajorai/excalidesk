@@ -346,7 +346,7 @@ function AppearanceSettings() {
     <div className="space-y-4">
       <div className="space-y-2">
         <SettingRow
-          description="Open Backstage automatically when you log in to your computer."
+          description="Open Excalidesk automatically when you log in to your computer."
           title="Launch at startup"
         >
           <Switch
@@ -597,7 +597,7 @@ function StorageSettings({
 
   const handleExport = useCallback(async () => {
     const savePath = await saveDialog({
-      defaultPath: `backstage-backup-${new Date().toISOString().split("T")[0]}.zip`,
+      defaultPath: `excalidesk-backup-${new Date().toISOString().split("T")[0]}.zip`,
       filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
     });
     if (!savePath) return;
@@ -1326,7 +1326,7 @@ function UpdateSettings() {
             description={
               currentVersion ? `Current version: ${currentVersion}` : undefined
             }
-            title="Backstage"
+            title="Excalidesk"
           >
             <div className="flex items-center gap-2">
               {available && !downloading && (
