@@ -8,7 +8,7 @@ import {
   loadRevisionData,
   saveRevisionData,
 } from "@/lib/revision-storage";
-import type { Page } from "@/stores/use-editor-store";
+import type { PersistedScene } from "@/lib/scene-storage";
 
 export interface RevisionMeta {
   id: string;
@@ -17,6 +17,11 @@ export interface RevisionMeta {
   name: string;
 }
 
+/**
+ * Ring-buffer cap. At most this many revisions are kept per project; the oldest
+ * are pruned (both the DB row and the JSON file) when a new one pushes over the
+ * cap. Keeps `revisions/{projectId}/` from growing unbounded.
+ */
 const MAX_REVISIONS = 10;
 
 interface RevisionState {
@@ -25,13 +30,13 @@ interface RevisionState {
   loadRevisions: (projectId: string) => Promise<void>;
   createRevision: (
     projectId: string,
-    pages: Page[],
+    scene: PersistedScene,
     name?: string
   ) => Promise<void>;
   restoreRevision: (
     revisionId: string,
     projectId: string
-  ) => Promise<Page[] | null>;
+  ) => Promise<PersistedScene | null>;
   deleteRevision: (id: string, projectId: string) => Promise<void>;
   purgeProjectRevisions: (projectId: string) => Promise<void>;
   purgeAllRevisions: () => Promise<void>;
@@ -56,18 +61,18 @@ export const useRevisionStore = create<RevisionState>()((set, get) => ({
     }
   },
 
-  createRevision: async (projectId, pages, name) => {
+  createRevision: async (projectId, scene, name) => {
     const id = crypto.randomUUID();
     const now = Date.now();
     const revName = name ?? new Date(now).toLocaleString();
     try {
-      await saveRevisionData(projectId, id, pages);
+      await saveRevisionData(projectId, id, scene);
       const db = await getDb();
       await db.execute(
         "INSERT INTO project_revisions (id, projectId, createdAt, name) VALUES ($1, $2, $3, $4)",
         [id, projectId, now, revName]
       );
-      // Prune oldest beyond MAX_REVISIONS
+      // Prune oldest beyond MAX_REVISIONS (ring buffer).
       const all = await db.select<{ id: string }[]>(
         "SELECT id FROM project_revisions WHERE projectId = $1 ORDER BY createdAt DESC",
         [projectId]

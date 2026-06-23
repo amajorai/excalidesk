@@ -2,8 +2,93 @@ use tauri::{Emitter, Manager};
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 use tauri_plugin_decorum::WebviewWindowExt;
 
+/// Top-level paths inside a backup ZIP that this app version no longer reads.
+/// Older backups may still carry them; we silently drop them on extract so a
+/// restore never resurrects an obsolete surface on disk. Kept in sync with
+/// `RETIRED_DATA_SCHEMA_KEYS` / the removed entries in `lib/data-versions.ts`.
+const RETIRED_BACKUP_PATHS: &[&str] = &["ai-projects/", "embeddings.db"];
+
+/// True if a ZIP entry belongs to a retired surface and must not be restored.
+fn is_retired_entry(name: &str) -> bool {
+    RETIRED_BACKUP_PATHS
+        .iter()
+        .any(|p| name == *p || name.starts_with(p))
+}
+
+/// Reject the restore if the backup manifest declares any data-schema version
+/// newer than what this running app supports. The JS layer performs the same
+/// check before closing the DB, but `import_backup` is the actual destructive
+/// operation, so it re-validates here (defense in depth) using the supported
+/// versions the caller passes in — the TS `DATA_SCHEMA_VERSIONS` map stays the
+/// single source of truth instead of being duplicated in Rust.
+///
+/// `supported_versions` maps surface key → highest version this app reads.
+/// `retired_keys` are surface keys the app has dropped: present in old manifests
+/// but tolerated (skipped) rather than rejected.
+fn validate_manifest_compat(
+    archive: &mut zip::ZipArchive<std::fs::File>,
+    supported_versions: &std::collections::HashMap<String, u32>,
+    retired_keys: &std::collections::HashSet<String>,
+) -> Result<(), String> {
+    use std::io::Read;
+
+    let mut manifest_json = String::new();
+    {
+        let mut entry = match archive.by_name("manifest.json") {
+            Ok(e) => e,
+            // No manifest → legacy backup from before manifest support. The JS
+            // layer already allows these; mirror that here.
+            Err(_) => return Ok(()),
+        };
+        entry
+            .read_to_string(&mut manifest_json)
+            .map_err(|e| format!("Cannot read manifest.json: {e}"))?;
+    }
+
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_json)
+        .map_err(|_| {
+            "Backup manifest is corrupt. Refusing to restore.".to_string()
+        })?;
+
+    let versions = match manifest.get("dataSchemaVersions") {
+        Some(serde_json::Value::Object(map)) => map,
+        // Missing/!object → nothing to gate on; let it through (JS already did).
+        _ => return Ok(()),
+    };
+
+    for (key, value) in versions {
+        if retired_keys.contains(key) {
+            continue;
+        }
+        let backup_ver = match value.as_u64() {
+            Some(v) => v as u32,
+            None => continue,
+        };
+        match supported_versions.get(key) {
+            None => {
+                return Err(format!(
+                    "This backup contains data type \"{key}\" (v{backup_ver}) that this version of the app doesn't recognise. Please update the app before restoring this backup."
+                ));
+            }
+            Some(&current_ver) if backup_ver > current_ver => {
+                return Err(format!(
+                    "This backup requires {key} schema v{backup_ver} but you are running v{current_ver}. Please update the app before restoring this backup."
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    Ok(())
+}
+
 #[tauri::command]
-async fn import_backup(app: tauri::AppHandle, zip_path: String) -> Result<(), String> {
+async fn import_backup(
+    app: tauri::AppHandle,
+    zip_path: String,
+    supported_versions: std::collections::HashMap<String, u32>,
+    retired_keys: Vec<String>,
+) -> Result<(), String> {
     use std::io::Read;
 
     let app_data_dir = app
@@ -16,6 +101,11 @@ async fn import_backup(app: tauri::AppHandle, zip_path: String) -> Result<(), St
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Invalid ZIP: {e}"))?;
 
+    // Reject incompatible backups BEFORE writing anything to disk.
+    let retired_set: std::collections::HashSet<String> =
+        retired_keys.into_iter().collect();
+    validate_manifest_compat(&mut archive, &supported_versions, &retired_set)?;
+
     let total = archive.len();
     let mut extracted = 0usize;
 
@@ -24,8 +114,14 @@ async fn import_backup(app: tauri::AppHandle, zip_path: String) -> Result<(), St
         let name = entry.name().to_string();
 
         // Skip directories and files whose handles are permanently open on the
-        // Rust side — they will be recreated cleanly on the next launch.
-        if entry.is_dir() || name.ends_with(".db-shm") || name.ends_with(".db-wal") {
+        // Rust side — they will be recreated cleanly on the next launch. Also
+        // skip retired surfaces so an old backup never writes obsolete data
+        // (ai-projects/, embeddings.db) back onto disk.
+        if entry.is_dir()
+            || name.ends_with(".db-shm")
+            || name.ends_with(".db-wal")
+            || is_retired_entry(&name)
+        {
             continue;
         }
 

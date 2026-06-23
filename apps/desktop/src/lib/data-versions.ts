@@ -7,11 +7,22 @@ export const DATA_SCHEMA_VERSIONS = {
   layers: 1,
   recovery: 1,
   revisions: 1,
-  aiProjects: 1,
   scenes: 1,
 } as const;
 
 export type DataSchemaKey = keyof typeof DATA_SCHEMA_VERSIONS;
+
+/**
+ * Surfaces that this app version no longer reads or writes but that older
+ * backups may still carry in their manifest's `dataSchemaVersions`. They are
+ * TOLERATED (skipped) on import rather than rejected, so a backup produced by
+ * an app version that still shipped these surfaces restores cleanly — the
+ * backwards-compatibility guarantee in the CLAUDE.md data-versioning contract.
+ *
+ * The retired DATA is removed on extract (see the Rust `import_backup` skip
+ * rules), so a tolerated key never resurrects an obsolete file on disk.
+ */
+export const RETIRED_DATA_SCHEMA_KEYS = ["aiProjects", "embeddings"] as const;
 
 /**
  * Top-level appdata directories included in backup export and removed by wipe.
@@ -22,20 +33,18 @@ export const APP_DATA_DIRS = [
   "trash",
   "revisions",
   "recovery",
-  "ai-projects",
   "scenes",
 ] as const;
 
 /**
- * Top-level appdata files that the export ZIPs and the wipe removes.
- * (Database WAL/SHM are skipped on import — Rust regenerates them — but are
- * included in the export for completeness.)
+ * Top-level appdata files that the export ZIPs and the wipe removes. Only
+ * `gallery.db` is backed up — its `-wal`/`-shm` sidecars are intentionally
+ * NOT exported: the export checkpoints the WAL into the main file first, and
+ * Rust regenerates fresh sidecars on the next launch. (The legacy
+ * `embeddings.db` surface is gone and is no longer bundled.)
  */
 export const APP_DATA_FILES = [
   "gallery.db",
-  "embeddings.db",
-  "embeddings.db-wal",
-  "embeddings.db-shm",
   "settings.json",
   "license.json",
 ] as const;

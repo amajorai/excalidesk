@@ -11,12 +11,27 @@ import { ExcalidrawEditor } from "@/components/ExcalidrawEditor";
 import { IconPicker } from "@/components/editor/IconPicker";
 import { LogoPicker } from "@/components/editor/LogoPicker";
 import { logger } from "@/lib/logger";
+import {
+  deleteRecovery,
+  loadRecovery,
+  saveRecovery,
+} from "@/lib/revision-storage";
 import { type InsertImageArgs, insertImageIntoScene } from "@/lib/scene-insert";
-import { loadScene, saveScene } from "@/lib/scene-storage";
+import { buildPersistedScene, loadScene, saveScene } from "@/lib/scene-storage";
 import { exportSceneThumbnail } from "@/lib/scene-thumbnail";
 import { useGalleryStore } from "@/stores/use-gallery-store";
+import { useRevisionStore } from "@/stores/use-revision-store";
 
 const SAVE_DEBOUNCE_MS = 500;
+
+/**
+ * Throttle for revision capture. A revision snapshot is only taken on a
+ * successful save when at least this long has elapsed since the last one, so the
+ * 500ms debounce doesn't flood `revisions/{projectId}/` with near-identical
+ * snapshots. Combined with the store's MAX_REVISIONS=10 ring buffer this keeps
+ * history bounded (roughly the last ~50 minutes of active editing).
+ */
+const REVISION_THROTTLE_MS = 5 * 60 * 1000;
 
 interface ProjectEditorProps {
   /** The project (thumbnail) id whose scene is loaded and persisted. */
@@ -49,11 +64,33 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
     appState: Partial<AppState>;
     files: BinaryFiles;
   } | null>(null);
+  // Timestamp of the last captured revision; gates the throttle below.
+  const lastRevisionAtRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const scene = await loadScene(projectId);
+      // Recovery policy: the flush order is write-recovery -> saveScene ->
+      // deleteRecovery, so a recovery file only survives if the last flush
+      // crashed before the save completed. On open we therefore auto-load any
+      // leftover recovery (it is by definition newer than scene.json) and fall
+      // back to the saved scene otherwise. This protects the last *debounced*
+      // snapshot; the in-flight 500ms window before a debounce fires is not
+      // captured, which is acceptable per Issue #8.
+      const recovery = await loadRecovery(projectId);
+      const scene = recovery
+        ? {
+            elements: recovery.scene.elements,
+            appState: recovery.scene.appState,
+            files: recovery.scene.files,
+          }
+        : await loadScene(projectId);
+      if (recovery) {
+        logger.info(
+          { projectId, savedAt: recovery.savedAt },
+          "[ProjectEditor] Recovered unsaved scene from crash recovery"
+        );
+      }
       if (!cancelled) {
         setInitialData(scene);
         setLoaded(true);
@@ -105,13 +142,33 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
         return;
       }
       (async () => {
+        // Build the versioned scene once; reused for recovery, save, and the
+        // optional revision capture so all three see identical data.
+        const scene = buildPersistedScene(
+          snapshot.elements,
+          snapshot.appState,
+          snapshot.files
+        );
         try {
+          // 1. Write crash recovery FIRST (cheap, single JSON file) so an
+          //    interruption during the save leaves a recoverable snapshot.
+          await saveRecovery(projectId, scene);
+          // 2. Persist the canonical scene.
           await saveScene(
             projectId,
             snapshot.elements,
             snapshot.appState,
             snapshot.files
           );
+          // 3. Save succeeded — recovery is no longer needed; clear it so the
+          //    next open loads the saved scene rather than auto-recovering.
+          await deleteRecovery(projectId);
+          // 4. Capture a throttled revision snapshot (ring-buffered, capped).
+          const now = Date.now();
+          if (now - lastRevisionAtRef.current >= REVISION_THROTTLE_MS) {
+            lastRevisionAtRef.current = now;
+            await useRevisionStore.getState().createRevision(projectId, scene);
+          }
           // Refresh the gallery thumbnail from the current scene. A scene with no
           // visible elements returns null, so we leave the placeholder in place
           // and just bump updatedAt for the gallery sort.
@@ -156,6 +213,61 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
       return false;
     }
   }, []);
+
+  // Restore a past revision into the live canvas and persist it as the current
+  // scene. Excalidraw takes elements/appState via updateScene and the embedded
+  // images separately via addFiles. After applying we save immediately so the
+  // restored state becomes the canonical scene (and clear stale recovery).
+  const handleRestoreRevision = useCallback(
+    async (revisionId: string): Promise<boolean> => {
+      const api = apiRef.current;
+      if (!api) {
+        logger.warn("[ProjectEditor] Restore requested before API ready");
+        return false;
+      }
+      try {
+        const scene = await useRevisionStore
+          .getState()
+          .restoreRevision(revisionId, projectId);
+        if (!scene) {
+          return false;
+        }
+        const fileList = Object.values(scene.files);
+        if (fileList.length > 0) {
+          api.addFiles(fileList);
+        }
+        // The persisted appState is a curated Partial; updateScene merges it
+        // onto the live appState, so a partial is safe at runtime. Cast through
+        // unknown to satisfy SceneData's stricter (non-partial) appState type.
+        api.updateScene({
+          elements: scene.elements,
+          appState: scene.appState as unknown as Pick<AppState, keyof AppState>,
+        });
+        await saveScene(projectId, scene.elements, scene.appState, scene.files);
+        await deleteRecovery(projectId);
+        return true;
+      } catch (err) {
+        logger.error(
+          { err, projectId, revisionId },
+          "[ProjectEditor] Failed to restore revision"
+        );
+        return false;
+      }
+    },
+    [projectId]
+  );
+
+  // Expose the restore handler on the window so a future revisions-browser UI
+  // (or a test harness) can trigger it without threading a prop through every
+  // tab. Keyed by projectId so multiple open tabs don't collide.
+  useEffect(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const key = `__restoreRevision_${projectId}`;
+    w[key] = handleRestoreRevision;
+    return () => {
+      delete w[key];
+    };
+  }, [projectId, handleRestoreRevision]);
 
   if (!loaded) {
     return null;

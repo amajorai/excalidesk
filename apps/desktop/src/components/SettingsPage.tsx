@@ -56,6 +56,7 @@ import {
   APP_DATA_DIRS,
   APP_DATA_FILES,
   DATA_SCHEMA_VERSIONS,
+  RETIRED_DATA_SCHEMA_KEYS,
 } from "@/lib/data-versions";
 import { closeDb, getDb, getSqliteSchemaVersion } from "@/lib/db";
 import * as sounds from "@/lib/sounds";
@@ -652,7 +653,6 @@ function StorageSettings({
             trash: "Backing up trash…",
             revisions: "Backing up revision history…",
             recovery: "Backing up recovery files…",
-            "ai-projects": "Backing up AI projects…",
             scenes: "Backing up scenes…",
           };
           for (const dir of APP_DATA_DIRS) {
@@ -780,11 +780,20 @@ function StorageSettings({
           ...DATA_SCHEMA_VERSIONS,
           sqlite: currentSqliteVersion,
         };
+        const retiredKeys = new Set<string>(RETIRED_DATA_SCHEMA_KEYS);
         for (const [key, backupVer] of Object.entries(backupVersions)) {
+          // A surface this app has retired (e.g. aiProjects/embeddings) is
+          // tolerated: older backups still list it, and rejecting would break
+          // the contract's "newer backup restores on older app" guarantee. The
+          // retired DATA itself is dropped on extract by the Rust skip rules.
+          if (retiredKeys.has(key)) {
+            continue;
+          }
           const currentVer = currentVersions[key];
           if (currentVer === undefined) {
             // Backup carries a versioned surface this app doesn't know about
-            // → newer app made the backup. Refuse to restore.
+            // and that we haven't explicitly retired → a NEWER app made the
+            // backup. Refuse to restore.
             throw new Error(
               `This backup contains data type "${key}" (v${backupVer}) that this version of the app doesn't recognise. Please update the app before restoring this backup.`
             );
@@ -806,8 +815,20 @@ function StorageSettings({
       } catch {
         // Non-fatal — best effort; the Rust side also cleans up WAL after extract.
       }
+      // The compatibility gate above already ran in JS, but the Rust command is
+      // the actual destructive op so it re-validates (defense in depth). Pass
+      // the supported versions and retired keys so Rust never needs its own copy
+      // of the source-of-truth version map.
+      const supportedVersions: Record<string, number> = {
+        ...DATA_SCHEMA_VERSIONS,
+        sqlite: await getSqliteSchemaVersion(),
+      };
       await closeDb();
-      await invoke("import_backup", { zipPath });
+      await invoke("import_backup", {
+        zipPath,
+        supportedVersions,
+        retiredKeys: [...RETIRED_DATA_SCHEMA_KEYS],
+      });
       unlisten();
       sileo.dismiss(loadingId);
       sileo.success({ title: "Backup restored. Restarting…" });
