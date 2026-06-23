@@ -14,12 +14,11 @@ import { sileo } from "sileo";
 import { ArchivePage } from "@/components/ArchivePage";
 import { BottomToolbar } from "@/components/BottomToolbar";
 import { CommandPalette } from "@/components/CommandPalette";
-import { ExportDialog } from "@/components/ExportDialog";
+import { ExcalidrawEditor } from "@/components/ExcalidrawEditor";
 import { TabBar } from "@/components/editor/TabBar";
 import { FolderColorPicker } from "@/components/FolderColorPicker";
 import { Gallery } from "@/components/Gallery";
 import { NewProjectDialog } from "@/components/gallery/NewProjectDialog";
-import { ImageEditor } from "@/components/ImageEditor";
 import { SettingsPage } from "@/components/SettingsPage";
 import { TrashPage } from "@/components/TrashPage";
 import { ResizablePanel } from "@/components/ui/resizable-panel";
@@ -38,7 +37,6 @@ import {
   useGalleryStore,
 } from "@/stores/use-gallery-store";
 import { useNavigationStore } from "@/stores/use-navigation-store";
-import { useSelectionStore } from "@/stores/use-selection-store";
 import { useTabsStore } from "@/stores/use-tabs-store";
 
 export type ViewMode = "3" | "4" | "5" | "row";
@@ -64,11 +62,6 @@ export default function App() {
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderColor, setNewFolderColor] = useState<string | null>(null);
-  const [exportingThumbnail, setExportingThumbnail] =
-    useState<ThumbnailItem | null>(null);
-  const [exportingThumbnails, setExportingThumbnails] = useState<
-    ThumbnailItem[]
-  >([]);
   const [editorRightPanel, setEditorRightPanel] = useState<"settings" | null>(
     null
   );
@@ -150,23 +143,16 @@ export default function App() {
     );
   }
 
-  const requestExportThumbnail = (thumbnail: ThumbnailItem) => {
-    setExportingThumbnail(thumbnail);
-  };
-
-  const requestExportThumbnails = (items: ThumbnailItem[]) => {
-    setExportingThumbnails(items);
+  // TODO(#10/#11): Gallery-level export was driven by the Konva ExportDialog,
+  // which was removed with the Konva editor. Excalidraw provides in-canvas export
+  // for now; gallery thumbnail export will be rewired in a later unit. These stay
+  // as no-ops so the gallery/toolbar callback props keep their contract.
+  const requestExportThumbnail = (_thumbnail: ThumbnailItem) => {
+    // intentionally no-op until gallery export is rewired
   };
 
   const handleExportSelected = () => {
-    const { selectedIds } = useSelectionStore.getState();
-    const { thumbnails: allThumbnails } = useGalleryStore.getState();
-    const selected = allThumbnails.filter((t) => selectedIds.has(t.id));
-    if (selected.length === 1) {
-      requestExportThumbnail(selected[0]);
-    } else if (selected.length > 1) {
-      requestExportThumbnails(selected);
-    }
+    // intentionally no-op until gallery export is rewired
   };
 
   const handleEditThumbnail = (thumbnail: ThumbnailItem) => {
@@ -271,18 +257,9 @@ export default function App() {
                     className="relative flex flex-1 flex-col overflow-hidden rounded-xl border-2 border-border bg-background"
                     data-dialog-container={editorVisible ? "active" : undefined}
                   >
-                    <ImageEditor
-                      onClose={() => openPageTab("gallery")}
-                      onExport={() => requestExportThumbnail(editorThumbnail)}
-                      onOpenSettings={() =>
-                        setEditorRightPanel((panel) =>
-                          panel === "settings" ? null : "settings"
-                        )
-                      }
-                      snapshot={editorTab.snapshot}
-                      tabId={editorTab.id}
-                      thumbnail={editorThumbnail}
-                    />
+                    {/* TODO(#6): load/persist the project's scene via the tab
+                        snapshot. For now every project tab opens a blank canvas. */}
+                    <ExcalidrawEditor key={editorTab.id} />
                   </div>
 
                   {editorRightPanel === "settings" && (
@@ -331,19 +308,6 @@ export default function App() {
             </div>
           </div>
 
-          {exportingThumbnail && (
-            <ExportDialog
-              onClose={() => setExportingThumbnail(null)}
-              thumbnail={exportingThumbnail}
-              useCurrentEditorState={editorVisible}
-            />
-          )}
-          {exportingThumbnails.length > 0 && (
-            <ExportDialog
-              onClose={() => setExportingThumbnails([])}
-              thumbnails={exportingThumbnails}
-            />
-          )}
           <NewProjectDialog
             onCreate={handleCreateProject}
             onOpenChange={setNewProjectOpen}
