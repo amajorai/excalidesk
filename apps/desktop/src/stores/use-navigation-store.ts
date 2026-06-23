@@ -1,14 +1,6 @@
 import { create } from "zustand";
 
-export type NavigablePage =
-  | "gallery"
-  | "ai-generate"
-  | "ai-projects"
-  | "trash"
-  | "settings"
-  | "explore"
-  | "my-channel"
-  | "archive";
+export type NavigablePage = "gallery" | "trash" | "settings" | "archive";
 
 interface NavigationStore {
   pendingPage: NavigablePage | null;

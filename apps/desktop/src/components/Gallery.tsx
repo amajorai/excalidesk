@@ -34,7 +34,6 @@ import {
   ImagePlus,
   LayoutTemplate,
   Loader2,
-  MonitorPlay,
   Plus,
   Search,
   SquareDashedMousePointer,
@@ -44,7 +43,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type GridStateSnapshot, VirtuosoGrid } from "react-virtuoso";
 import { sileo } from "sileo";
 import type { ViewMode } from "@/App";
-import { AddColorBackgroundDialog } from "@/components/editor/AddColorBackgroundDialog";
 import { FolderColorPicker } from "@/components/FolderColorPicker";
 import { EmptyState } from "@/components/gallery/EmptyState";
 import {
@@ -53,7 +51,6 @@ import {
 } from "@/components/gallery/VirtuosoGridComponents";
 import { ThumbnailGridItem } from "@/components/ThumbnailGridItem";
 import { AddMenu } from "@/components/toolbar/add-menu";
-import { VideoExtractor } from "@/components/VideoExtractor";
 import { useDragSelection } from "@/hooks/use-drag-selection";
 import { setDragPreview } from "@/lib/drag-preview";
 import {
@@ -62,7 +59,6 @@ import {
 } from "@/lib/image-file-utils";
 import * as sounds from "@/lib/sounds";
 import { cn } from "@/lib/utils";
-import { useAutoRenameQueue } from "@/stores/use-auto-rename-queue";
 import { useFolderStore } from "@/stores/use-folder-store";
 import {
   type ThumbnailItem,
@@ -78,7 +74,6 @@ interface GalleryProps {
   viewMode: ViewMode;
   onThumbnailClick: (thumbnail: ThumbnailItem) => void;
   onExportClick: (thumbnail: ThumbnailItem) => void;
-  onAddVideoClick: () => void;
   onNewProjectClick: () => void;
   onNewFolderClick: () => void;
 }
@@ -87,16 +82,11 @@ export function Gallery({
   viewMode,
   onThumbnailClick,
   onExportClick,
-  onAddVideoClick,
   onNewProjectClick,
   onNewFolderClick,
 }: GalleryProps) {
-  const [processingId, setProcessingId] = useState<string | null>(null);
-  const [colorBgThumbnail, setColorBgThumbnail] =
-    useState<ThumbnailItem | null>(null);
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [showVideoExtractor, setShowVideoExtractor] = useState(false);
   const [selectedThumbnail, setSelectedThumbnail] =
     useState<ThumbnailItem | null>(null);
   const [newName, setNewName] = useState("");
@@ -117,7 +107,6 @@ export function Gallery({
   >(null);
   const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null);
 
-  const addToRenameQueue = useAutoRenameQueue((s) => s.addToQueue);
   const addThumbnail = useGalleryStore((s) => s.addThumbnail);
   const deleteThumbnail = useGalleryStore((s) => s.deleteThumbnail);
   const archiveThumbnail = useGalleryStore((s) => s.archiveThumbnail);
@@ -283,118 +272,6 @@ export function Gallery({
     [addThumbnail]
   );
 
-  const loadFullImageForId = useGalleryStore((s) => s.loadFullImageForId);
-
-  const handleRemoveBackground = useCallback(
-    async (e: React.MouseEvent, thumbnail: ThumbnailItem) => {
-      e.stopPropagation();
-      setProcessingId(thumbnail.id);
-      const toastId = sileo.show({
-        title: "Removing background...",
-        type: "loading",
-        duration: null,
-      }) as string;
-      try {
-        const fullImageUrl = await loadFullImageForId(thumbnail.id);
-        if (!fullImageUrl) {
-          sileo.dismiss(toastId);
-          return;
-        }
-        const { runBgRemovalPipeline } = await import(
-          "@/lib/bg-removal-pipeline"
-        );
-        const result = await runBgRemovalPipeline(fullImageUrl, (stage) =>
-          sileo.show({
-            title: stage,
-            type: "loading",
-            duration: null,
-            id: toastId,
-          } as any)
-        );
-        const outputName =
-          result.kind === "gemini-only"
-            ? `${thumbnail.name} (gemini bg)`
-            : `${thumbnail.name} (no bg)`;
-        const message =
-          result.kind === "gemini-only"
-            ? "Background replaced with color"
-            : "Background removed";
-        addThumbnail(result.dataUrl, outputName);
-        sileo.success({ title: message, id: toastId } as any);
-      } catch (error) {
-        sileo.error({
-          title:
-            error instanceof Error
-              ? error.message
-              : "Failed to remove background",
-          id: toastId,
-        } as any);
-      } finally {
-        setProcessingId(null);
-      }
-    },
-    [addThumbnail, loadFullImageForId]
-  );
-
-  const handleConfirmColorBg = useCallback(
-    async (color: string, extraPrompt: string) => {
-      const thumbnail = colorBgThumbnail;
-      setColorBgThumbnail(null);
-      if (!thumbnail) return;
-      setProcessingId(thumbnail.id);
-      const toastId = sileo.show({
-        title: "Adding color background...",
-        type: "loading",
-        duration: null,
-      }) as string;
-      try {
-        const fullImageUrl = await loadFullImageForId(thumbnail.id);
-        if (!fullImageUrl) throw new Error("Image not found");
-        const { getGeminiApiKey } = await import("@/lib/gemini-store");
-        const apiKey = await getGeminiApiKey();
-        if (!apiKey)
-          throw new Error(
-            "Gemini API key not set. Add it in Settings → API Keys."
-          );
-        const { generateImageWithGemini, base64ToDataUrl } = await import(
-          "@/lib/gemini-image"
-        );
-        const { useAppSettingsStore } = await import(
-          "@/stores/use-app-settings-store"
-        );
-        const model = useAppSettingsStore.getState()
-          .bgRemovalGeminiModel as import("@/lib/gemini-image").GeminiImageModel;
-        const extra = extraPrompt.trim();
-        const prompt = `Replace the background of this image with a solid flat ${color} color. Keep the subject exactly as-is. Output the full image with the new solid color background.${extra ? ` Additional instructions: ${extra}` : ""}`;
-        const result = await generateImageWithGemini(
-          apiKey,
-          model,
-          prompt,
-          fullImageUrl
-        );
-        const dataUrl = base64ToDataUrl(result.imageBase64, result.mimeType);
-        await addThumbnail(dataUrl, `${thumbnail.name} (${color} bg)`);
-        sileo.success({ title: "Color background added", id: toastId } as any);
-      } catch (error) {
-        sileo.error({
-          title:
-            error instanceof Error ? error.message : "Failed to add background",
-          id: toastId,
-        } as any);
-      } finally {
-        setProcessingId(null);
-      }
-    },
-    [colorBgThumbnail, loadFullImageForId, addThumbnail]
-  );
-
-  const handleAutoRename = useCallback(
-    async (thumbnail: ThumbnailItem) => {
-      addToRenameQueue([{ thumbnailId: thumbnail.id, name: thumbnail.name }]);
-    },
-    [addToRenameQueue]
-  );
-
   const handleRename = useCallback((thumbnail: ThumbnailItem) => {
     setSelectedThumbnail(thumbnail);
     setNewName(thumbnail.name);
@@ -475,16 +352,12 @@ export function Gallery({
       return (
         <ThumbnailGridItem
           folders={folders}
-          isProcessing={processingId === thumbnail.id}
           itemIndex={index}
-          onAddColorBackground={setColorBgThumbnail}
           onArchive={handleArchive}
-          onAutoRename={handleAutoRename}
           onDelete={handleDelete}
           onExportClick={onExportClick}
           onMoveToFolder={handleMoveToFolder}
           onNewFolderClick={onNewFolderClick}
-          onRemoveBackground={handleRemoveBackground}
           onRename={handleRename}
           onThumbnailClick={(t) => {
             setLastClickedIndex(index);
@@ -497,16 +370,14 @@ export function Gallery({
     [
       projects,
       folders,
-      processingId,
       handleArchive,
-      handleAutoRename,
       handleDelete,
       onExportClick,
       handleMoveToFolder,
-      handleRemoveBackground,
       handleRename,
       setLastClickedIndex,
       onThumbnailClick,
+      onNewFolderClick,
     ]
   );
 
@@ -912,7 +783,6 @@ export function Gallery({
                   <EmptyState
                     action={
                       <AddMenu
-                        onAddVideoClick={() => setShowVideoExtractor(true)}
                         onNewFolderClick={onNewFolderClick}
                         onNewProjectClick={onNewProjectClick}
                         triggerClassName="gap-2"
@@ -991,15 +861,6 @@ export function Gallery({
               <ImagePlus className="mr-2 size-4" />
               Add Image
             </ContextMenuItem>
-            <ContextMenuItem
-              onClick={() => {
-                sounds.click();
-                setShowVideoExtractor(true);
-              }}
-            >
-              <MonitorPlay className="mr-2 size-4" />
-              Upload Video
-            </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
               onClick={() => {
@@ -1027,19 +888,6 @@ export function Gallery({
           </ContextMenuContent>
         </ContextMenu>
       </div>
-
-      {showVideoExtractor && (
-        <VideoExtractor onClose={() => setShowVideoExtractor(false)} />
-      )}
-
-      <AddColorBackgroundDialog
-        isProcessing={false}
-        onConfirm={handleConfirmColorBg}
-        onOpenChange={(open) => {
-          if (!open) setColorBgThumbnail(null);
-        }}
-        open={colorBgThumbnail !== null}
-      />
 
       <Dialog
         onOpenChange={(open) => {

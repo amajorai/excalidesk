@@ -14,10 +14,8 @@ import {
   FolderOpen,
   FolderPlus,
   Loader2,
-  PaintBucket,
   Pencil,
   Trash2,
-  Wand2,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { sileo } from "sileo";
@@ -39,16 +37,9 @@ interface ThumbnailGridItemProps {
   itemIndex: number;
   onThumbnailClick: (thumbnail: ThumbnailItem) => void;
   onExportClick: (thumbnail: ThumbnailItem) => void;
-  isProcessing: boolean;
-  onRemoveBackground: (
-    e: React.MouseEvent,
-    thumbnail: ThumbnailItem
-  ) => Promise<void>;
   onRename: (thumbnail: ThumbnailItem) => void;
   onDelete: (thumbnail: ThumbnailItem) => void;
   onArchive: (thumbnail: ThumbnailItem) => void;
-  onAutoRename: (thumbnail: ThumbnailItem) => Promise<void>;
-  onAddColorBackground: (thumbnail: ThumbnailItem) => void;
   onMoveToFolder: (thumbnail: ThumbnailItem) => void;
   onNewFolderClick: () => void;
   folders: Folder[];
@@ -59,13 +50,9 @@ export const ThumbnailGridItem = memo(function ThumbnailGridItem({
   itemIndex,
   onThumbnailClick,
   onExportClick,
-  isProcessing,
-  onRemoveBackground,
   onRename,
   onDelete,
   onArchive,
-  onAutoRename,
-  onAddColorBackground,
   onMoveToFolder,
   onNewFolderClick,
   folders,
@@ -144,9 +131,6 @@ export const ThumbnailGridItem = memo(function ThumbnailGridItem({
       longPressTriggered.current = false;
       return;
     }
-    if (isProcessing) {
-      return;
-    }
     if (isSelectionMode) {
       sounds.select();
       toggleSelection(thumbnail.id);
@@ -154,13 +138,7 @@ export const ThumbnailGridItem = memo(function ThumbnailGridItem({
       sounds.click();
       onThumbnailClick(thumbnail);
     }
-  }, [
-    isProcessing,
-    isSelectionMode,
-    toggleSelection,
-    thumbnail,
-    onThumbnailClick,
-  ]);
+  }, [isSelectionMode, toggleSelection, thumbnail, onThumbnailClick]);
 
   const isSelected = selectedIds.has(thumbnail.id);
   const folderForBadge =
@@ -181,7 +159,7 @@ export const ThumbnailGridItem = memo(function ThumbnailGridItem({
             isSelectionMode && wiggleClass
           )}
           data-thumbnail-id={thumbnail.id}
-          draggable={!isProcessing}
+          draggable
           onClick={handleClick}
           onDragOver={(e) => {
             e.preventDefault();
@@ -288,39 +266,30 @@ export const ThumbnailGridItem = memo(function ThumbnailGridItem({
 
           {/* Gradient overlay with actions */}
           <div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/40 to-transparent opacity-0 transition-opacity group-hover:opacity-100">
-            {isProcessing ? (
-              <span className="absolute inset-0 flex items-center justify-center text-sm text-white">
-                Processing...
-              </span>
-            ) : (
-              <div className="absolute right-0 bottom-0 left-0 flex items-end gap-1 px-2 py-2">
-                <div className="min-w-0 flex-1 pl-1">
-                  <Tooltip open={isTitleTruncated && isTitleHovered}>
-                    <TooltipTrigger
-                      className="block w-full truncate text-left text-sm text-white"
-                      onMouseEnter={() => setIsTitleHovered(true)}
-                      onMouseLeave={() => setIsTitleHovered(false)}
-                      ref={titleRef}
-                    >
-                      {thumbnail.name}
-                    </TooltipTrigger>
-                    <TooltipContent>{thumbnail.name}</TooltipContent>
-                  </Tooltip>
-                </div>
-                {!isSelectionMode && (
-                  <ThumbnailActionButtons
-                    onAddColorBackground={onAddColorBackground}
-                    onArchive={onArchive}
-                    onAutoRename={onAutoRename}
-                    onDelete={onDelete}
-                    onExportClick={onExportClick}
-                    onRemoveBackground={onRemoveBackground}
-                    onRename={onRename}
-                    thumbnail={thumbnail}
-                  />
-                )}
+            <div className="absolute right-0 bottom-0 left-0 flex items-end gap-1 px-2 py-2">
+              <div className="min-w-0 flex-1 pl-1">
+                <Tooltip open={isTitleTruncated && isTitleHovered}>
+                  <TooltipTrigger
+                    className="block w-full truncate text-left text-sm text-white"
+                    onMouseEnter={() => setIsTitleHovered(true)}
+                    onMouseLeave={() => setIsTitleHovered(false)}
+                    ref={titleRef}
+                  >
+                    {thumbnail.name}
+                  </TooltipTrigger>
+                  <TooltipContent>{thumbnail.name}</TooltipContent>
+                </Tooltip>
               </div>
-            )}
+              {!isSelectionMode && (
+                <ThumbnailActionButtons
+                  onArchive={onArchive}
+                  onDelete={onDelete}
+                  onExportClick={onExportClick}
+                  onRename={onRename}
+                  thumbnail={thumbnail}
+                />
+              )}
+            </div>
           </div>
         </div>
       </ContextMenuTrigger>
@@ -395,24 +364,6 @@ export const ThumbnailGridItem = memo(function ThumbnailGridItem({
         >
           <Download className="mr-2 size-4" />
           Export
-        </ContextMenuItem>
-        <ContextMenuItem
-          onClick={(e) => {
-            sounds.click();
-            onRemoveBackground(e, thumbnail);
-          }}
-        >
-          <Wand2 className="mr-2 size-4" />
-          Remove Background
-        </ContextMenuItem>
-        <ContextMenuItem
-          onClick={() => {
-            sounds.click();
-            onAddColorBackground(thumbnail);
-          }}
-        >
-          <PaintBucket className="mr-2 size-4" />
-          Add Color Background
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem

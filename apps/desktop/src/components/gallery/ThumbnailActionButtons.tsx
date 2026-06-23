@@ -5,11 +5,8 @@ import {
   Copy,
   Download,
   MoreHorizontal,
-  PaintBucket,
   Pencil,
-  Sparkles,
   Trash2,
-  Wand2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { sileo } from "sileo";
@@ -20,26 +17,17 @@ import { useGalleryStore } from "@/stores/use-gallery-store";
 interface ThumbnailActionButtonsProps {
   thumbnail: ThumbnailItem;
   onExportClick: (thumbnail: ThumbnailItem) => void;
-  onRemoveBackground: (
-    e: React.MouseEvent,
-    thumbnail: ThumbnailItem
-  ) => Promise<void>;
   onRename: (thumbnail: ThumbnailItem) => void;
   onDelete: (thumbnail: ThumbnailItem) => void;
   onArchive: (thumbnail: ThumbnailItem) => void;
-  onAutoRename: (thumbnail: ThumbnailItem) => Promise<void>;
-  onAddColorBackground: (thumbnail: ThumbnailItem) => void;
 }
 
 export function ThumbnailActionButtons({
   thumbnail,
   onExportClick,
-  onRemoveBackground,
   onRename,
   onDelete,
   onArchive,
-  onAutoRename,
-  onAddColorBackground,
 }: ThumbnailActionButtonsProps) {
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [projectSize, setProjectSize] = useState<number | null>(null);
@@ -57,41 +45,6 @@ export function ThumbnailActionButtons({
       className="z-10 flex shrink-0 gap-1"
       onClick={(e) => e.stopPropagation()}
     >
-      <Tooltip>
-        <TooltipTrigger
-          className={
-            buttonVariants({
-              size: "icon-sm",
-              variant: "ghost",
-            }) + "text-white"
-          }
-          onClick={async (e) => {
-            e.stopPropagation();
-            sounds.click();
-            await onAutoRename(thumbnail);
-          }}
-        >
-          <Sparkles className="size-4" />
-        </TooltipTrigger>
-        <TooltipContent>Auto Rename with AI</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          className={
-            buttonVariants({
-              size: "icon-sm",
-              variant: "ghost",
-            }) + "text-white"
-          }
-          onClick={(e) => {
-            sounds.click();
-            onRemoveBackground(e, thumbnail);
-          }}
-        >
-          <Wand2 className="size-4" />
-        </TooltipTrigger>
-        <TooltipContent>Remove Background</TooltipContent>
-      </Tooltip>
       <Tooltip>
         <TooltipTrigger
           className={
@@ -189,20 +142,6 @@ export function ThumbnailActionButtons({
               >
                 <Pencil className="mr-2 size-4" />
                 Rename
-              </Button>
-              <Button
-                className="w-full justify-start"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  sounds.click();
-                  onAddColorBackground(thumbnail);
-                  setMenuOpenId(null);
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                <PaintBucket className="mr-2 size-4" />
-                Add Color Background
               </Button>
               <Button
                 className="w-full justify-start"

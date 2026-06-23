@@ -171,9 +171,6 @@ export function ExportDialog({
   const [customHeight, setCustomHeight] = useState(1080);
   const [quality, setQuality] = useState(90);
   const [fps, setFps] = useState(15);
-  const [upscaleEnabled, setUpscaleEnabled] = useState(false);
-  const [upscaleScale, setUpscaleScale] = useState<2 | 4>(2);
-  const [upscaleModel, setUpscaleModel] = useState("realesrgan-x4plus");
   const [isExporting, setIsExporting] = useState(false);
   const [hasAnimatedLayers, setHasAnimatedLayers] = useState(false);
 
@@ -452,74 +449,14 @@ export function ExportDialog({
           ctx.restore();
         }
 
-        let exportBytes: Uint8Array;
-        if (upscaleEnabled && format !== "gif" && format !== "mp4") {
-          sileo.show({
-            title: `Upscaling ${upscaleScale}×…`,
-            type: "loading",
-            duration: null,
-            id: toastId,
-          } as any);
-          const { getUpscalerStatus, downloadUpscaler, upscaleImage } =
-            await import("@/lib/upscale");
-          const status = await getUpscalerStatus();
-          if (!status.available) {
-            sileo.show({
-              title: "Downloading upscaler (first run only)…",
-              type: "loading",
-              duration: null,
-              id: toastId,
-            } as any);
-            await downloadUpscaler();
-          }
-          const dataUrl = canvas.toDataURL("image/png");
-          // x4plus models only run at 4×; pass 4 always and resize to 2× if needed
-          const upscaledDataUrl = await upscaleImage(dataUrl, 4, upscaleModel);
-
-          // Load the 4× PNG result
-          const upscaledImg = new Image();
-          await new Promise<void>((resolve, reject) => {
-            upscaledImg.onload = () => resolve();
-            upscaledImg.onerror = reject;
-            upscaledImg.src = upscaledDataUrl;
-          });
-
-          // Determine final dimensions (4× or downscale to 2×)
-          const outW =
-            upscaleScale === 2
-              ? Math.round(upscaledImg.naturalWidth / 2)
-              : upscaledImg.naturalWidth;
-          const outH =
-            upscaleScale === 2
-              ? Math.round(upscaledImg.naturalHeight / 2)
-              : upscaledImg.naturalHeight;
-
-          const upscaledCanvas = document.createElement("canvas");
-          upscaledCanvas.width = outW;
-          upscaledCanvas.height = outH;
-          upscaledCanvas
-            .getContext("2d")!
-            .drawImage(upscaledImg, 0, 0, outW, outH);
-
-          // Encode to target format
-          const reencoded = await new Promise<Blob>((resolve) => {
-            upscaledCanvas.toBlob(
-              (b) => resolve(b!),
-              formatInfo.mime,
-              format === "png" ? undefined : quality / 100
-            );
-          });
-          exportBytes = new Uint8Array(await reencoded.arrayBuffer());
-        } else {
-          const blob = await new Promise<Blob>((resolve) => {
-            canvas.toBlob(
-              (b) => resolve(b!),
-              formatInfo.mime,
-              format === "png" ? undefined : quality / 100
-            );
-          });
-          exportBytes = new Uint8Array(await blob.arrayBuffer());
-        }
+        const blob = await new Promise<Blob>((resolve) => {
+          canvas.toBlob(
+            (b) => resolve(b!),
+            formatInfo.mime,
+            format === "png" ? undefined : quality / 100
+          );
+        });
+        const exportBytes = new Uint8Array(await blob.arrayBuffer());
 
         let filePath = exportPath;
         if (!isSingleFile) {
@@ -559,9 +496,6 @@ export function ExportDialog({
     layerScope,
     selectedLayerIndex,
     selectedLayerIndices,
-    upscaleEnabled,
-    upscaleScale,
-    upscaleModel,
   ]);
 
   // Animated export handler for GIF/MP4
@@ -593,7 +527,6 @@ export function ExportDialog({
 
     const isGif = format === "gif";
     const extension = isGif ? "gif" : "mp4";
-    const mimeType = isGif ? "image/gif" : "video/mp4";
 
     // For animated export, we export each page as a separate animated file
     const isSingleFile = indicesToExport.length === 1;
@@ -642,16 +575,12 @@ export function ExportDialog({
         // We need to capture frames for the animation duration
         // Find max duration or default
         const animatedLayer = page.layers.find(
-          (l) => l.type === "animated-image"
+          (l: { type: string }) => l.type === "animated-image"
         ) as any;
         const totalDuration = animatedLayer
           ? animatedLayer.delays.reduce((a: number, b: number) => a + b, 0)
-          : 0; // If no animated layer, what to do? Maybe just 1 frame?
+          : 0;
 
-        // If totalDuration is 0 (no animation), default to 1 sec?
-        // But logic below handles frames.
-
-        const frameCount = animatedLayer?.frames?.length || Math.floor(fps * 2); // default 2 sec if no explicit animation?
         const durationMs = totalDuration || 2000;
 
         const frameInterval = 1000 / fps;
@@ -1330,84 +1259,6 @@ export function ExportDialog({
                 step={5}
                 value={[fps]}
               />
-            </div>
-          )}
-
-          {/* Upscale (static formats only, not batch animated) */}
-          {!isBatchMode && format !== "gif" && format !== "mp4" && (
-            <div className="space-y-3 rounded-lg bg-muted/40 p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-medium text-sm">AI Upscale</h3>
-                  <p className="text-muted-foreground text-xs">
-                    Real-ESRGAN — applied after rendering
-                  </p>
-                </div>
-                <button
-                  className="relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                  onClick={() => setUpscaleEnabled((v) => !v)}
-                  style={{
-                    backgroundColor: upscaleEnabled
-                      ? "hsl(var(--primary))"
-                      : "hsl(var(--input))",
-                  }}
-                  type="button"
-                >
-                  <span
-                    className="pointer-events-none inline-block h-4 w-4 rounded-full bg-background shadow-lg transition-transform"
-                    style={{
-                      transform: upscaleEnabled
-                        ? "translateX(18px)"
-                        : "translateX(2px)",
-                    }}
-                  />
-                </button>
-              </div>
-              {upscaleEnabled && (
-                <div className="flex gap-2">
-                  <div className="flex-1 space-y-1">
-                    <label className="text-muted-foreground text-xs">
-                      Scale
-                    </label>
-                    <div className="flex gap-1">
-                      {([2, 4] as const).map((s) => (
-                        <Button
-                          className={
-                            upscaleScale === s ? "flex-1" : "flex-1 border-0"
-                          }
-                          key={s}
-                          onClick={() => setUpscaleScale(s)}
-                          size="sm"
-                          variant={upscaleScale === s ? "secondary" : "outline"}
-                        >
-                          {s}×
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex-[2] space-y-1">
-                    <label className="text-muted-foreground text-xs">
-                      Model
-                    </label>
-                    <Select
-                      onValueChange={(v) => v && setUpscaleModel(v)}
-                      value={upscaleModel}
-                    >
-                      <SelectTrigger className="h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="realesrgan-x4plus">
-                          Photo (General)
-                        </SelectItem>
-                        <SelectItem value="realesrgan-x4plus-anime">
-                          Anime / Illustration
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>

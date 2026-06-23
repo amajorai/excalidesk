@@ -1,4 +1,3 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Command } from "cmdk";
 import {
   ArchiveIcon,
@@ -10,29 +9,22 @@ import {
   FolderIcon,
   FolderPlusIcon,
   GalleryThumbnailsIcon,
-  HistoryIcon,
   Loader2Icon,
   MonitorIcon,
   MoonIcon,
   PlusIcon,
   RefreshCwIcon,
-  RotateCcwIcon,
   SearchIcon,
   SettingsIcon,
-  SparklesIcon,
   SunIcon,
   TrashIcon,
-  TvIcon,
   UploadIcon,
-  VideoIcon,
   Volume2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { sileo } from "sileo";
 import { checkForUpdate, useUpdateStore } from "@/hooks/use-app-updater";
 import * as sounds from "@/lib/sounds";
-import { searchVideos, type YoutubeVideo } from "@/lib/youtube-api";
-import { getYoutubeApiKey } from "@/lib/youtube-store";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
 import {
   type ThumbnailItem,
@@ -42,13 +34,7 @@ import { useTabsStore } from "@/stores/use-tabs-store";
 
 const PROJECTS_PAGE_SIZE = 8;
 
-type Page =
-  | "gallery"
-  | "ai-generate"
-  | "trash"
-  | "settings"
-  | "explore"
-  | "archive";
+type Page = "gallery" | "trash" | "settings" | "archive";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -56,8 +42,6 @@ interface CommandPaletteProps {
   onPageChange: (page: Page) => void;
   onNewProject: () => void;
   onNewFolder: () => void;
-  onAddVideo: () => void;
-  onAiGenerate: () => void;
 }
 
 export function CommandPalette({
@@ -66,18 +50,12 @@ export function CommandPalette({
   onPageChange,
   onNewProject,
   onNewFolder,
-  onAddVideo,
-  onAiGenerate,
 }: CommandPaletteProps) {
   const thumbnails = useGalleryStore((s) => s.thumbnails);
   const setTheme = useAppSettingsStore((s) => s.setTheme);
   const autoCheckForUpdates = useAppSettingsStore((s) => s.autoCheckForUpdates);
   const setAutoCheckForUpdates = useAppSettingsStore(
     (s) => s.setAutoCheckForUpdates
-  );
-  const saveSearchHistory = useAppSettingsStore((s) => s.saveSearchHistory);
-  const setSaveSearchHistory = useAppSettingsStore(
-    (s) => s.setSaveSearchHistory
   );
   const experimentalFeaturesEnabled = useAppSettingsStore(
     (s) => s.experimentalFeaturesEnabled
@@ -87,28 +65,15 @@ export function CommandPalette({
   );
   const soundsEnabled = useAppSettingsStore((s) => s.soundsEnabled);
   const setSoundsEnabled = useAppSettingsStore((s) => s.setSoundsEnabled);
-  const setOnboardingCompleted = useAppSettingsStore(
-    (s) => s.setOnboardingCompleted
-  );
   const openTab = useTabsStore((s) => s.openTab);
   const checking = useUpdateStore((s) => s.checking);
 
   const [search, setSearch] = useState("");
-  const [ytApiKey, setYtApiKey] = useState<string | null>(null);
-  const [ytResults, setYtResults] = useState<YoutubeVideo[]>([]);
-  const [ytLoading, setYtLoading] = useState(false);
   const [projectPage, setProjectPage] = useState(1);
-
-  useEffect(() => {
-    getYoutubeApiKey()
-      .then(setYtApiKey)
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!open) {
       setSearch("");
-      setYtResults([]);
       setProjectPage(1);
     }
   }, [open]);
@@ -128,29 +93,9 @@ export function CommandPalette({
     return () => window.removeEventListener("keydown", handler, true);
   }, [open, onOpenChange]);
 
-  useEffect(() => {
-    if (!ytApiKey || search.trim().length < 2) {
-      setYtResults([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      setYtLoading(true);
-      try {
-        const { videos } = await searchVideos(ytApiKey, search.trim(), 6);
-        setYtResults(videos);
-      } catch {
-        setYtResults([]);
-      } finally {
-        setYtLoading(false);
-      }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [search, ytApiKey]);
-
   const commandFilter = useCallback(
     (value: string, q: string, keywords?: string[]) => {
       if (!q) return 1;
-      if (value.startsWith("yt-video-")) return 1;
       // Match every word in the query against the combined value + keywords
       // (which include the item's visible label), so multi-word queries like
       // "check for updates" match even though no single token holds the phrase.
@@ -170,12 +115,6 @@ export function CommandPalette({
   const openProject = (thumbnail: ThumbnailItem) => {
     run(() => {
       openTab(thumbnail);
-    });
-  };
-
-  const openYouTubeVideo = (video: YoutubeVideo) => {
-    run(() => {
-      openUrl(`https://www.youtube.com/watch?v=${video.id}`).catch(() => {});
     });
   };
 
@@ -200,14 +139,6 @@ export function CommandPalette({
     onOpenChange(false);
     setter(!current).then(() => {
       sileo.success({ title: `${label}: ${current ? "Off" : "On"}` });
-    });
-  };
-
-  const handleResetOnboarding = () => {
-    sounds.click();
-    onOpenChange(false);
-    setOnboardingCompleted(false).then(() => {
-      sileo.success({ title: "Onboarding reset" });
     });
   };
 
@@ -245,7 +176,7 @@ export function CommandPalette({
               autoFocus
               className="h-14 w-full bg-transparent py-3 text-base outline-none placeholder:text-muted-foreground"
               onValueChange={setSearch}
-              placeholder="Search commands, projects, YouTube..."
+              placeholder="Search commands, projects..."
               value={search}
             />
           </div>
@@ -266,29 +197,6 @@ export function CommandPalette({
                 value="go-gallery"
               >
                 Gallery
-              </Item>
-              <Item
-                icon={<TvIcon />}
-                keywords={[
-                  "explore",
-                  "youtube",
-                  "community",
-                  "remix",
-                  "browse",
-                  "videos",
-                ]}
-                onSelect={() => run(() => onPageChange("explore"))}
-                value="go-explore"
-              >
-                Explore YouTube
-              </Item>
-              <Item
-                icon={<SparklesIcon />}
-                keywords={["ai", "generate", "gemini", "image"]}
-                onSelect={() => run(() => onPageChange("ai-generate"))}
-                value="go-ai-generate"
-              >
-                AI Generate
               </Item>
               <Item
                 icon={<TrashIcon />}
@@ -335,22 +243,6 @@ export function CommandPalette({
                 value="new-folder"
               >
                 New Folder
-              </Item>
-              <Item
-                icon={<SparklesIcon />}
-                keywords={["ai", "generate", "image", "gemini", "create"]}
-                onSelect={() => run(onAiGenerate)}
-                value="ai-generate-action"
-              >
-                Generate with AI
-              </Item>
-              <Item
-                icon={<VideoIcon />}
-                keywords={["video", "extract", "frames", "import"]}
-                onSelect={() => run(onAddVideo)}
-                value="add-video"
-              >
-                Extract Video Frames
               </Item>
             </Group>
 
@@ -445,21 +337,6 @@ export function CommandPalette({
                 Experimental Features
               </Item>
               <Item
-                icon={<HistoryIcon />}
-                keywords={["search", "history", "save", "privacy"]}
-                onSelect={() =>
-                  handleToggle(
-                    saveSearchHistory,
-                    setSaveSearchHistory,
-                    "Search History"
-                  )
-                }
-                suffix={<StateBadge enabled={saveSearchHistory} />}
-                value="toggle-search-history"
-              >
-                Search History
-              </Item>
-              <Item
                 icon={<Volume2Icon />}
                 keywords={["sound", "audio", "effects", "mute", "sfx"]}
                 onSelect={() =>
@@ -469,20 +346,6 @@ export function CommandPalette({
                 value="toggle-sounds"
               >
                 Sound Effects
-              </Item>
-              <Item
-                icon={<RotateCcwIcon />}
-                keywords={[
-                  "reset",
-                  "onboarding",
-                  "tutorial",
-                  "restart",
-                  "walkthrough",
-                ]}
-                onSelect={handleResetOnboarding}
-                value="reset-onboarding"
-              >
-                Reset Onboarding
               </Item>
               <Item
                 icon={<DownloadIcon />}
@@ -549,42 +412,6 @@ export function CommandPalette({
                         {thumbnails.length}
                       </span>
                     </Command.Item>
-                  )}
-                </Group>
-              </>
-            )}
-
-            {/* YouTube */}
-            {ytApiKey && (ytLoading || ytResults.length > 0) && (
-              <>
-                <Separator />
-                <Group heading="YouTube">
-                  {ytLoading ? (
-                    <Command.Item
-                      className="flex cursor-default items-center gap-2 rounded-lg px-2 py-2.5 text-muted-foreground text-sm"
-                      disabled
-                      value="yt-loading"
-                    >
-                      <Loader2Icon className="size-4 animate-spin" />
-                      Searching YouTube...
-                    </Command.Item>
-                  ) : (
-                    ytResults.map((video) => (
-                      <Item
-                        icon={<SearchIcon />}
-                        key={video.id}
-                        keywords={["youtube", "video", "watch"]}
-                        onSelect={() => openYouTubeVideo(video)}
-                        suffix={
-                          <span className="shrink-0 text-muted-foreground text-xs">
-                            {video.channelTitle}
-                          </span>
-                        }
-                        value={`yt-video-${video.id}`}
-                      >
-                        {video.title}
-                      </Item>
-                    ))
                   )}
                 </Group>
               </>

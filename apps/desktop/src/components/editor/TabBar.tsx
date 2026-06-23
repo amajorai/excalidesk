@@ -8,7 +8,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@repo/ui/alert-dialog";
-import { Badge } from "@repo/ui/badge";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -24,17 +23,13 @@ import {
 } from "@repo/ui/dropdown-menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Compass,
   File,
   GalleryHorizontal,
   GalleryThumbnails,
-  GitBranch,
   Plus,
   RotateCcw,
   Settings,
-  Sparkles,
   Trash2,
-  Tv2,
   X,
   XSquare,
 } from "lucide-react";
@@ -53,39 +48,20 @@ import { useTabsStore } from "@/stores/use-tabs-store";
 
 const PAGE_LABELS: Record<PageId, string> = {
   gallery: "Home",
-  "ai-generate": "Generate",
-  "ai-projects": "Sessions",
   trash: "Trash",
   archive: "Archive",
   settings: "Settings",
-  explore: "Discovery",
-  "my-channel": "My Channel",
 };
-
-const EXPERIMENTAL_PAGES = new Set<PageId>(["ai-projects", "my-channel"]);
 
 const PAGE_ICONS: Record<PageId, React.ReactNode> = {
   gallery: <GalleryHorizontal className="size-3 shrink-0" />,
-  "ai-generate": <Sparkles className="size-3 shrink-0" />,
-  "ai-projects": <GitBranch className="size-3 shrink-0" />,
   trash: <Trash2 className="size-3 shrink-0" />,
   archive: <File className="size-3 shrink-0" />,
   settings: <Settings className="size-3 shrink-0" />,
-  explore: <Compass className="size-3 shrink-0" />,
-  "my-channel": <Tv2 className="size-3 shrink-0" />,
 };
 
 // Order the "+" menu offers pages in.
-const ADDABLE_PAGES: PageId[] = [
-  "gallery",
-  "ai-generate",
-  "ai-projects",
-  "my-channel",
-  "explore",
-  "archive",
-  "trash",
-  "settings",
-];
+const ADDABLE_PAGES: PageId[] = ["gallery", "archive", "trash", "settings"];
 
 const noDrag = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
 
@@ -372,8 +348,6 @@ export function TabBar({
               : tab.id === activeTabId;
             const dirty = isTabDirty(tab);
             const isDragging = draggingIndex === index;
-            const isExperimental =
-              tab.kind === "page" && EXPERIMENTAL_PAGES.has(tab.page);
             const label =
               tab.kind === "project" ? tab.name : PAGE_LABELS[tab.page];
 
@@ -434,12 +408,6 @@ export function TabBar({
                         </button>
                       </span>
                       <span className="min-w-0 truncate">{label}</span>
-                      {isExperimental && (
-                        <span
-                          className="size-1.5 shrink-0 rounded-full bg-violet-400"
-                          title="Experimental"
-                        />
-                      )}
                       {dirty && (
                         <span className="size-1.5 shrink-0 rounded-full bg-amber-400" />
                       )}
@@ -515,11 +483,6 @@ export function TabBar({
                 >
                   {PAGE_ICONS[p]}
                   {PAGE_LABELS[p]}
-                  {EXPERIMENTAL_PAGES.has(p) && (
-                    <Badge className="ml-auto" variant="destructive">
-                      Experimental
-                    </Badge>
-                  )}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>

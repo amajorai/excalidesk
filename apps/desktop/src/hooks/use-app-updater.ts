@@ -10,18 +10,11 @@ import { create } from "zustand";
 import {
   type GitHubRelease,
   getLatestRelease,
-  getMaxEntitledVersion,
-  isVersionOutsideEntitlement,
   normaliseTag,
   releaseTagUrl,
   semverGt,
 } from "@/lib/github-releases";
-import { logger } from "@/lib/logger";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
-import {
-  isUpdateWindowExpired,
-  useLicenseStore,
-} from "@/stores/use-license-store";
 
 async function cleanInstallerCache() {
   try {
@@ -38,9 +31,9 @@ async function cleanInstallerCache() {
 // ─── Update download store ────────────────────────────────────────────────────
 
 /**
- * A release the in-app updater can't silently install (a beta pre-release, or a
- * version offered to an expired-license user). Surfaced as a notification that
- * links to the GitHub release page for a manual download.
+ * A release the in-app updater can't silently install (a beta pre-release).
+ * Surfaced as a notification that links to the GitHub release page for a
+ * manual download.
  */
 export interface ManualUpdate {
   version: string;
@@ -102,34 +95,13 @@ function notifyManualUpdate(update: ManualUpdate) {
   });
 }
 
-// ─── Version gate store ───────────────────────────────────────────────────────
-
-interface VersionGateStore {
-  blocked: boolean;
-  runningVersion: string;
-  entitledVersion: string;
-  setGate: (running: string, entitled: string) => void;
-  clearGate: () => void;
-}
-
-export const useVersionGateStore = create<VersionGateStore>()((set) => ({
-  blocked: false,
-  runningVersion: "",
-  entitledVersion: "",
-  setGate: (running, entitled) =>
-    set({ blocked: true, runningVersion: running, entitledVersion: entitled }),
-  clearGate: () => set({ blocked: false }),
-}));
-
-// ─── Session guards (resettable so renewal mid-session can re-fire checks) ───
+// ─── Session guards ───────────────────────────────────────────────────────────
 
 let sessionChecked = false;
-let sessionGateChecked = false;
 
-/** Reset session guards so a license refresh re-fires update + gate checks. */
+/** Reset session guards so a future check can re-fire. */
 export function resetUpdateSession(): void {
   sessionChecked = false;
-  sessionGateChecked = false;
 }
 
 // ─── Download & install ───────────────────────────────────────────────────────
@@ -197,50 +169,35 @@ export async function checkForUpdate() {
   setManualUpdate(null);
   try {
     const betaEnabled = useAppSettingsStore.getState().betaUpdatesEnabled;
-    const licenseData = useLicenseStore.getState().validatedData;
     const currentVersion = await getVersion();
 
-    // No update window restriction → normal auto-update flow
-    if (!(licenseData && isUpdateWindowExpired(licenseData))) {
-      // Stable channel still installs silently via the Tauri updater endpoint.
-      const update = await check();
-      if (update) {
-        setAvailable(update);
-        sileo.show({
-          title: "Update Available",
-          description: `Version ${update.version} is ready to install.`,
-          duration: 10_000,
-          button: {
-            title: "Install",
-            onClick: () => downloadAndInstall(update),
-          },
-        });
-      }
-
-      // Beta opt-in: offer the newest pre-release when it beats both the running
-      // version and any stable update the silent updater just found.
-      if (betaEnabled) {
-        const release = await getLatestRelease({ includePrerelease: true });
-        const beatsCurrent =
-          release && semverGt(normaliseTag(release.tag_name), currentVersion);
-        const beatsStable =
-          !update ||
-          (release && semverGt(normaliseTag(release.tag_name), update.version));
-        if (release?.prerelease && beatsCurrent && beatsStable) {
-          notifyManualUpdate(toManualUpdate(release));
-        }
-      }
-      return;
+    // Stable channel installs silently via the Tauri updater endpoint.
+    const update = await check();
+    if (update) {
+      setAvailable(update);
+      sileo.show({
+        title: "Update Available",
+        description: `Version ${update.version} is ready to install.`,
+        duration: 10_000,
+        button: {
+          title: "Install",
+          onClick: () => downloadAndInstall(update),
+        },
+      });
     }
 
-    // Update window expired → respect `expiresAt`, but follow the chosen channel.
-    const updatesUntil = new Date(licenseData.expiresAt as string);
-    const release = await getLatestRelease({
-      includePrerelease: betaEnabled,
-      updatesUntil,
-    });
-    if (release && semverGt(normaliseTag(release.tag_name), currentVersion)) {
-      notifyManualUpdate(toManualUpdate(release));
+    // Beta opt-in: offer the newest pre-release when it beats both the running
+    // version and any stable update the silent updater just found.
+    if (betaEnabled) {
+      const release = await getLatestRelease({ includePrerelease: true });
+      const beatsCurrent =
+        release && semverGt(normaliseTag(release.tag_name), currentVersion);
+      const beatsStable =
+        !update ||
+        (release && semverGt(normaliseTag(release.tag_name), update.version));
+      if (release?.prerelease && beatsCurrent && beatsStable) {
+        notifyManualUpdate(toManualUpdate(release));
+      }
     }
   } catch {
     // Network unavailable or no release found — silent
@@ -249,66 +206,17 @@ export async function checkForUpdate() {
   }
 }
 
-// ─── Version gate check ───────────────────────────────────────────────────────
-
-export async function checkVersionGate() {
-  const { validatedData: licenseData, usingCachedValidation } =
-    useLicenseStore.getState();
-  if (!licenseData?.expiresAt) return;
-  if (!isUpdateWindowExpired(licenseData)) return;
-
-  // If license data came from disk cache (Polar unreachable), `expiresAt` may
-  // be stale — possibly a renewal landed server-side but we can't see it.
-  // Fail open: don't block the user based on data we can't trust.
-  if (usingCachedValidation) {
-    logger.warn(
-      "[VersionGate] Skipping gate decision: license data from cache, can't trust entitlement window"
-    );
-    return;
-  }
-
-  try {
-    const currentVersion = await getVersion();
-    const updatesUntil = new Date(licenseData.expiresAt);
-    const outside = await isVersionOutsideEntitlement(
-      currentVersion,
-      updatesUntil
-    );
-    if (!outside) return;
-
-    const maxVersion = await getMaxEntitledVersion(updatesUntil);
-    // Guard against degenerate case: no releases within the entitlement window
-    // means we can't render a useful download link. Skip the gate.
-    if (maxVersion && maxVersion.length > 0) {
-      useVersionGateStore.getState().setGate(currentVersion, maxVersion);
-    }
-  } catch (error) {
-    logger.warn(
-      { err: error },
-      "[VersionGate] Failed to check entitlement, not blocking app"
-    );
-  }
-}
-
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
 export function useAppUpdater() {
   const isInitialLoadDone = useAppSettingsStore((s) => s.isInitialLoadDone);
   const autoCheckForUpdates = useAppSettingsStore((s) => s.autoCheckForUpdates);
-  const isValidated = useLicenseStore((s) => s.isValidated);
 
   useEffect(() => {
-    if (!(isInitialLoadDone && isValidated)) return;
-
-    if (!sessionGateChecked) {
-      sessionGateChecked = true;
-      // Delay slightly so license data is fully settled
-      setTimeout(() => checkVersionGate(), 4000);
-    }
-
+    if (!isInitialLoadDone) return;
     if (!autoCheckForUpdates) return;
     if (sessionChecked) return;
     sessionChecked = true;
     setTimeout(() => checkForUpdate(), 3000);
-  }, [isInitialLoadDone, autoCheckForUpdates, isValidated]);
+  }, [isInitialLoadDone, autoCheckForUpdates]);
 }

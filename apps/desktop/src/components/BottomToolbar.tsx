@@ -11,19 +11,10 @@
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
-import {
-  Archive,
-  Loader2,
-  Search,
-  Settings,
-  Tag,
-  Trash2,
-  Zap,
-} from "lucide-react";
+import { Archive, Loader2, Search, Settings, Tag, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sileo } from "sileo";
 import type { ViewMode } from "@/App";
-import { AddColorBackgroundDialog } from "@/components/editor/AddColorBackgroundDialog";
 import { SearchHistoryDropdown } from "@/components/SearchHistoryDropdown";
 import { AddMenu } from "@/components/toolbar/add-menu";
 import { SelectionToolbar } from "@/components/toolbar/selection-toolbar";
@@ -31,9 +22,6 @@ import { SortMenu } from "@/components/toolbar/sort-menu";
 import { ViewModeButtons } from "@/components/toolbar/view-mode-buttons";
 import * as sounds from "@/lib/sounds";
 import { useAppSettingsStore } from "@/stores/use-app-settings-store";
-import { useAutoRenameQueue } from "@/stores/use-auto-rename-queue";
-import { useBackgroundRemovalQueue } from "@/stores/use-background-removal-queue";
-import { useEmbeddingStore } from "@/stores/use-embedding-store";
 import { useGalleryStore } from "@/stores/use-gallery-store";
 import { useGalleryUIStore } from "@/stores/use-gallery-ui-store";
 import { useSearchHistoryStore } from "@/stores/use-search-history-store";
@@ -43,7 +31,6 @@ import { useTrashStore } from "@/stores/use-trash-store";
 interface BottomToolbarProps {
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
-  onAddVideoClick: () => void;
   onSettingsClick: () => void;
   onTrashClick: () => void;
   onNewProjectClick: () => void;
@@ -55,7 +42,6 @@ interface BottomToolbarProps {
 export function BottomToolbar({
   viewMode,
   onViewModeChange,
-  onAddVideoClick,
   onSettingsClick,
   onTrashClick,
   onNewProjectClick,
@@ -66,13 +52,11 @@ export function BottomToolbar({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDuplicating, setIsDuplicating] = useState(false);
-  const [colorBgDialogOpen, setColorBgDialogOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const thumbnails = useGalleryStore((s) => s.thumbnails);
   const duplicateThumbnailsBatch = useGalleryStore(
     (s) => s.duplicateThumbnailsBatch
   );
@@ -84,12 +68,6 @@ export function BottomToolbar({
   const clearSelection = useSelectionStore((s) => s.clearSelection);
   const selectAll = useSelectionStore((s) => s.selectAll);
   const exitSelectionMode = useSelectionStore((s) => s.exitSelectionMode);
-
-  const addToBgQueue = useBackgroundRemovalQueue((s) => s.addToQueue);
-  const addColorBgToQueue = useBackgroundRemovalQueue(
-    (s) => s.addColorBgToQueue
-  );
-  const addToRenameQueue = useAutoRenameQueue((s) => s.addToQueue);
 
   const archiveThumbnailsBatch = useGalleryStore(
     (s) => s.archiveThumbnailsBatch
@@ -124,48 +102,12 @@ export function BottomToolbar({
     }
   };
 
-  const handleBulkRemoveBackground = useCallback(() => {
-    const itemsToProcess = thumbnails
-      .filter((t) => selectedIds.has(t.id))
-      .map((t) => ({ thumbnailId: t.id, name: t.name }));
-    addToBgQueue(itemsToProcess);
-    sileo.success({
-      title: `Added ${itemsToProcess.length} items to processing queue`,
-    });
-    clearSelection();
-  }, [thumbnails, selectedIds, addToBgQueue, clearSelection]);
-
-  const handleBulkAddColorBackground = useCallback(
-    (color: string) => {
-      const itemsToProcess = thumbnails
-        .filter((t) => selectedIds.has(t.id))
-        .map((t) => ({ thumbnailId: t.id, name: t.name, color }));
-      addColorBgToQueue(itemsToProcess);
-      sileo.success({
-        title: `Added ${itemsToProcess.length} items to color background queue`,
-      });
-      clearSelection();
-    },
-    [thumbnails, selectedIds, addColorBgToQueue, clearSelection]
-  );
-
   const handleBulkArchive = useCallback(async () => {
     const ids = Array.from(selectedIds);
     await archiveThumbnailsBatch(ids);
     sileo.success({ title: `Archived ${ids.length} items` });
     clearSelection();
   }, [selectedIds, archiveThumbnailsBatch, clearSelection]);
-
-  const handleBulkAutoRename = useCallback(() => {
-    const itemsToRename = thumbnails
-      .filter((t) => selectedIds.has(t.id))
-      .map((t) => ({ thumbnailId: t.id, name: t.name }));
-    addToRenameQueue(itemsToRename);
-    sileo.success({
-      title: `Added ${itemsToRename.length} items to rename queue`,
-    });
-    clearSelection();
-  }, [thumbnails, selectedIds, addToRenameQueue, clearSelection]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -187,11 +129,6 @@ export function BottomToolbar({
       if ((e.ctrlKey || e.metaKey) && (e.key === "d" || e.key === "j")) {
         e.preventDefault();
         handleBulkDuplicate();
-      }
-
-      if ((e.ctrlKey || e.metaKey) && e.key === "b") {
-        e.preventDefault();
-        handleBulkRemoveBackground();
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key === "a") {
@@ -219,7 +156,6 @@ export function BottomToolbar({
     selectedIds,
     isSelectionMode,
     handleBulkDuplicate,
-    handleBulkRemoveBackground,
     selectAll,
     clearSelection,
     exitSelectionMode,
@@ -228,24 +164,11 @@ export function BottomToolbar({
   const searchQuery = useGalleryUIStore((s) => s.searchQuery);
   const setSearchQuery = useGalleryUIStore((s) => s.setSearchQuery);
   const filteredCount = useGalleryUIStore((s) => s.filteredCount);
-  const searchMode = useGalleryUIStore((s) => s.searchMode);
-  const setSearchMode = useGalleryUIStore((s) => s.setSearchMode);
-  const setSemanticResultIds = useGalleryUIStore((s) => s.setSemanticResultIds);
-  const setIsSemanticSearching = useGalleryUIStore(
-    (s) => s.setIsSemanticSearching
-  );
-  const isSemanticSearching = useGalleryUIStore((s) => s.isSemanticSearching);
 
   const showFolderBadges = useAppSettingsStore((s) => s.showFolderBadges);
   const setShowFolderBadges = useAppSettingsStore((s) => s.setShowFolderBadges);
 
-  const semanticSearchEnabled = useAppSettingsStore(
-    (s) => s.semanticSearchEnabled
-  );
   const saveSearchHistory = useAppSettingsStore((s) => s.saveSearchHistory);
-  const performSemanticSearch = useEmbeddingStore(
-    (s) => s.performSemanticSearch
-  );
 
   const galleryHistory = useSearchHistoryStore((s) => s.histories.gallery);
   const addSearch = useSearchHistoryStore((s) => s.addSearch);
@@ -285,54 +208,6 @@ export function BottomToolbar({
     [setSearchQuery]
   );
 
-  // Debounced semantic search trigger
-  const semanticDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
-  );
-  useEffect(() => {
-    if (!semanticSearchEnabled || searchMode !== "semantic") return;
-
-    if (semanticDebounceRef.current) clearTimeout(semanticDebounceRef.current);
-
-    if (!searchQuery.trim()) {
-      setSemanticResultIds(null);
-      setIsSemanticSearching(false);
-      return;
-    }
-
-    setIsSemanticSearching(true);
-    semanticDebounceRef.current = setTimeout(async () => {
-      const ids = await performSemanticSearch(searchQuery);
-      setSemanticResultIds(ids);
-      setIsSemanticSearching(false);
-    }, 500);
-
-    return () => {
-      if (semanticDebounceRef.current)
-        clearTimeout(semanticDebounceRef.current);
-    };
-  }, [
-    searchQuery,
-    searchMode,
-    semanticSearchEnabled,
-    performSemanticSearch,
-    setSemanticResultIds,
-    setIsSemanticSearching,
-  ]);
-
-  // Reset semantic results when mode switches or feature disabled
-  useEffect(() => {
-    if (searchMode !== "semantic" || !semanticSearchEnabled) {
-      setSemanticResultIds(null);
-      setIsSemanticSearching(false);
-    }
-  }, [
-    searchMode,
-    semanticSearchEnabled,
-    setSemanticResultIds,
-    setIsSemanticSearching,
-  ]);
-
   const showDefaultToolbar = !isSelectionMode || selectedIds.size === 0;
   const showHistory = searchFocused && filteredHistory.length > 0;
 
@@ -341,9 +216,7 @@ export function BottomToolbar({
       {isSelectionMode && selectedIds.size > 0 ? (
         <SelectionToolbar
           isDuplicating={isDuplicating}
-          onAddColorBackground={() => setColorBgDialogOpen(true)}
           onArchive={handleBulkArchive}
-          onAutoRename={handleBulkAutoRename}
           onClearSelection={clearSelection}
           onDelete={() => setDeleteDialogOpen(true)}
           onDuplicate={handleBulkDuplicate}
@@ -351,7 +224,6 @@ export function BottomToolbar({
           onMoveToFolder={() =>
             useGalleryUIStore.getState().setBulkMoveFolderOpen(true)
           }
-          onRemoveBackground={handleBulkRemoveBackground}
           selectedCount={selectedIds.size}
         />
       ) : (
@@ -412,11 +284,7 @@ export function BottomToolbar({
               </div>
             )}
 
-            {isSemanticSearching ? (
-              <Loader2 className="absolute top-1/2 left-3 size-4 -translate-y-1/2 animate-spin text-primary/60" />
-            ) : (
-              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground/50" />
-            )}
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground/50" />
 
             <input
               className="absolute inset-0 h-full w-full rounded-md border-none bg-transparent pr-8 pl-9 text-foreground text-sm outline-none placeholder:text-muted-foreground/60"
@@ -432,17 +300,13 @@ export function BottomToolbar({
                   setSearchQuery(suggestion);
                 }
               }}
-              placeholder={
-                semanticSearchEnabled && searchMode === "semantic"
-                  ? "Describe what you're looking for"
-                  : "Search projects"
-              }
+              placeholder="Search projects"
               ref={inputRef}
               type="text"
               value={searchQuery}
             />
 
-            {filteredCount > 0 && searchMode === "text" && !searchQuery && (
+            {filteredCount > 0 && !searchQuery && (
               <Badge
                 className="absolute top-1/2 right-2 h-5 -translate-y-1/2 border-none bg-primary/10 px-1.5 font-bold text-[10px] text-primary"
                 variant="outline"
@@ -451,36 +315,6 @@ export function BottomToolbar({
               </Badge>
             )}
           </div>
-
-          {semanticSearchEnabled && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  className={
-                    searchMode === "semantic"
-                      ? "text-primary"
-                      : "text-muted-foreground"
-                  }
-                  onClick={() => {
-                    sounds.click();
-                    setSearchMode(
-                      searchMode === "semantic" ? "text" : "semantic"
-                    );
-                  }}
-                  size="icon-sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Zap className="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {searchMode === "semantic"
-                  ? "Switch to text search"
-                  : "Switch to semantic search"}
-              </TooltipContent>
-            </Tooltip>
-          )}
         </div>
       )}
 
@@ -560,23 +394,12 @@ export function BottomToolbar({
               <TooltipContent>Settings</TooltipContent>
             </Tooltip>
             <AddMenu
-              onAddVideoClick={onAddVideoClick}
               onNewFolderClick={onNewFolderClick}
               onNewProjectClick={onNewProjectClick}
             />
           </>
         )}
       </div>
-
-      <AddColorBackgroundDialog
-        isProcessing={false}
-        onConfirm={(color) => {
-          setColorBgDialogOpen(false);
-          handleBulkAddColorBackground(color);
-        }}
-        onOpenChange={setColorBgDialogOpen}
-        open={colorBgDialogOpen}
-      />
 
       <AlertDialog onOpenChange={setDeleteDialogOpen} open={deleteDialogOpen}>
         <AlertDialogContent>

@@ -6,7 +6,7 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
-import { FolderPlus, Image, LayoutTemplate, Plus, Video } from "lucide-react";
+import { FolderPlus, Image, LayoutTemplate, Plus } from "lucide-react";
 import { useCallback, useState } from "react";
 import { openAndLoadImages } from "@/lib/image-file-utils";
 import * as sounds from "@/lib/sounds";
@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils";
 import { useGalleryStore } from "@/stores/use-gallery-store";
 
 interface AddMenuProps {
-  onAddVideoClick: () => void;
   onNewProjectClick: () => void;
   onNewFolderClick?: () => void;
   /** Content rendered inside the trigger button (replaces default Plus icon). */
@@ -24,7 +23,6 @@ interface AddMenuProps {
 }
 
 export function AddMenu({
-  onAddVideoClick,
   onNewProjectClick,
   onNewFolderClick,
   triggerContent,
@@ -42,12 +40,6 @@ export function AddMenu({
       addThumbnail(dataUrl, fileName);
     }
   }, [addThumbnail]);
-
-  const handleAddVideo = useCallback(() => {
-    sounds.click();
-    setOpen(false);
-    onAddVideoClick();
-  }, [onAddVideoClick]);
 
   const handleNewProject = useCallback(() => {
     sounds.click();
@@ -100,10 +92,6 @@ export function AddMenu({
           <DropdownMenuItem onClick={handleAddImage}>
             <Image className="size-4" />
             Add Image
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={handleAddVideo}>
-            <Video className="size-4" />
-            Upload Video
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

@@ -7,68 +7,49 @@ import {
 } from "@repo/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
 import {
-  Bot,
   Building2,
   Crop,
   Eraser,
   ImageDown,
   ImagePlus,
   Lasso,
-  Maximize2,
   MousePointer,
-  PaintBucket,
   Paintbrush,
   Pipette,
   Redo2,
   Scissors,
   Shapes,
   Smile,
-  Sparkles,
   Type,
   Undo2,
-  Wand2,
-  Zap,
 } from "lucide-react";
 import * as sounds from "@/lib/sounds";
-import { useAppSettingsStore } from "@/stores/use-app-settings-store";
 import { useEditorStore } from "@/stores/use-editor-store";
 import { IconPicker } from "./IconPicker";
 import { LogoPicker } from "./LogoPicker";
 
 interface EditorToolbarProps {
   isProcessing: boolean;
-  onRemoveBackground: () => void;
   onSmartCrop: () => void;
-  onAddColorBackground: () => void;
   onAddImage: () => void;
-  onAiGenerate: () => void;
-  onQuickAiEdit: () => void;
   onSaveLayerAsImage: () => void;
-  onGenerateCarousel: () => void;
   onAddIcon: (dataUrl: string) => void;
   showIconPicker: boolean;
   onShowIconPickerChange: (open: boolean) => void;
   showLogoPicker: boolean;
   onShowLogoPickerChange: (open: boolean) => void;
-  onUpscaleLayer: (scale: 2 | 4, model: string) => void;
 }
 
 export function EditorToolbar({
   isProcessing,
-  onRemoveBackground,
   onSmartCrop,
-  onAddColorBackground,
   onAddImage,
-  onAiGenerate,
-  onQuickAiEdit,
   onSaveLayerAsImage,
-  onGenerateCarousel,
   onAddIcon,
   showIconPicker,
   onShowIconPickerChange,
   showLogoPicker,
   onShowLogoPickerChange,
-  onUpscaleLayer,
 }: EditorToolbarProps) {
   const {
     activeTool,
@@ -86,13 +67,7 @@ export function EditorToolbar({
     redo,
   } = useEditorStore();
 
-  const experimentalFeaturesEnabled = useAppSettingsStore(
-    (s) => s.experimentalFeaturesEnabled
-  );
-
   const activeLayer = layers.find((l) => activeLayerIds.includes(l.id));
-  const canRemoveBg = activeLayer?.type === "image" && !isProcessing;
-  const canAiGenerate = !isProcessing;
 
   const handleAddText = () => {
     sounds.click();
@@ -440,195 +415,6 @@ export function EditorToolbar({
           {canSaveLayer
             ? "Save Layer as Image (Ctrl+Shift+S)"
             : "Select an image layer to save (Ctrl+Shift+S)"}
-        </TooltipContent>
-      </Tooltip>
-
-      {experimentalFeaturesEnabled && (
-        <>
-          <div className="my-1 h-px w-8 bg-border" />
-
-          <Tooltip>
-            <TooltipTrigger
-              className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
-              onClick={() => {
-                sounds.click();
-                onGenerateCarousel();
-              }}
-            >
-              <Bot className="size-4" />
-            </TooltipTrigger>
-            <TooltipContent side="right">Generate Carousel (G)</TooltipContent>
-          </Tooltip>
-        </>
-      )}
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            className={
-              canRemoveBg ? undefined : "pointer-events-none opacity-40"
-            }
-          >
-            <Button
-              disabled={!canRemoveBg}
-              onClick={() => {
-                sounds.click();
-                onRemoveBackground();
-              }}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Wand2 className="size-4" />
-            </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="right">
-          {!activeLayer || activeLayer.type !== "image"
-            ? "Select an image layer to remove background (X)"
-            : "Remove Background (X)"}
-        </TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            className={
-              canRemoveBg ? undefined : "pointer-events-none opacity-40"
-            }
-          >
-            <Button
-              disabled={!canRemoveBg}
-              onClick={() => {
-                sounds.click();
-                onAddColorBackground();
-              }}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <PaintBucket className="size-4" />
-            </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="right">
-          {!activeLayer || activeLayer.type !== "image"
-            ? "Select an image layer to add a color background (P)"
-            : "Add Color Background (P)"}
-        </TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            className={
-              canAiGenerate ? undefined : "pointer-events-none opacity-40"
-            }
-          >
-            <Button
-              disabled={!canAiGenerate}
-              onClick={() => {
-                sounds.click();
-                onAiGenerate();
-              }}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Sparkles className="size-4" />
-            </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="right">
-          {!activeLayer || activeLayer.type !== "image"
-            ? "Select an image layer to generate (A)"
-            : "Generate Image (A)"}
-        </TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            className={
-              canRemoveBg ? undefined : "pointer-events-none opacity-40"
-            }
-          >
-            <Button
-              disabled={!canRemoveBg}
-              onClick={() => {
-                sounds.click();
-                onQuickAiEdit();
-              }}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Zap className="size-4" />
-            </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="right">
-          {!activeLayer || activeLayer.type !== "image"
-            ? "Select an image layer to quick edit (Z)"
-            : "Quick AI Edit (Z)"}
-        </TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            className={
-              canRemoveBg ? undefined : "pointer-events-none opacity-40"
-            }
-          >
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label="Upscale Layer"
-                className={buttonVariants({
-                  size: "icon-sm",
-                  variant: "ghost",
-                })}
-                disabled={!canRemoveBg}
-              >
-                <Maximize2 className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="right">
-                <DropdownMenuItem
-                  onClick={() => {
-                    sounds.click();
-                    onUpscaleLayer(2, "realesrgan-x4plus");
-                  }}
-                >
-                  2× Photo
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    sounds.click();
-                    onUpscaleLayer(4, "realesrgan-x4plus");
-                  }}
-                >
-                  4× Photo
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    sounds.click();
-                    onUpscaleLayer(2, "realesrgan-x4plus-anime");
-                  }}
-                >
-                  2× Anime
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    sounds.click();
-                    onUpscaleLayer(4, "realesrgan-x4plus-anime");
-                  }}
-                >
-                  4× Anime
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="right">
-          {!activeLayer || activeLayer.type !== "image"
-            ? "Select an image layer to upscale"
-            : "Upscale Layer (AI)"}
         </TooltipContent>
       </Tooltip>
 

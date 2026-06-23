@@ -460,54 +460,6 @@ export function KonvaCanvas({
 
   // ── End crop tool logic ────────────────────────────────────────────────────
 
-  const handleRemoveBackground = useCallback(
-    async (layerId: string) => {
-      const layer = layers.find((l) => l.id === layerId);
-      if (!layer || layer.type !== "image") return;
-      const toastId = sileo.show({
-        title: "Removing background…",
-        type: "loading",
-        duration: null,
-      }) as string;
-      try {
-        const { runBgRemovalPipeline } = await import(
-          "@/lib/bg-removal-pipeline"
-        );
-        const result = await runBgRemovalPipeline(
-          (layer as import("@/stores/use-editor-store").ImageLayer).dataUrl,
-          (stage) =>
-            sileo.show({
-              title: stage,
-              type: "loading",
-              duration: null,
-              id: toastId,
-            } as any)
-        );
-        const img = new window.Image();
-        img.onload = () => {
-          addImageLayer(result.dataUrl, img.width, img.height);
-          const newId = useEditorStore.getState().activeLayerIds[0];
-          if (newId) updateLayer(newId, { x: layer.x, y: layer.y });
-          const message =
-            result.kind === "gemini-only"
-              ? "Background replaced with color"
-              : "Background removed";
-          sileo.success({ title: message, id: toastId } as any);
-        };
-        img.src = result.dataUrl;
-      } catch (error) {
-        sileo.error({
-          title:
-            error instanceof Error
-              ? error.message
-              : "Failed to remove background",
-          id: toastId,
-        } as any);
-      }
-    },
-    [layers, addImageLayer, updateLayer]
-  );
-
   const pasteFromOsClipboard = useCallback(
     async (offsetX?: number, offsetY?: number) => {
       try {
@@ -3402,10 +3354,6 @@ export function KonvaCanvas({
                   {isImage &&
                     menuItem("Set as Background", () =>
                       setLayerAsBackground(cm.layerId!)
-                    )}
-                  {isImage &&
-                    menuItem("Remove Background", () =>
-                      handleRemoveBackground(cm.layerId!)
                     )}
                   {isImage && divider("d3")}
                   {menuItem("Reset Transform", () => {

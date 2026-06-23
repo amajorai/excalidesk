@@ -16,10 +16,7 @@ import {
   useState,
 } from "react";
 import { sileo } from "sileo";
-import { AddColorBackgroundDialog } from "@/components/editor/AddColorBackgroundDialog";
 import { ArtboardView } from "@/components/editor/ArtboardView";
-import { BgRemovalPreprocessDialog } from "@/components/editor/BgRemovalPreprocessDialog";
-import { CarouselGeneratorDialog } from "@/components/editor/CarouselGeneratorDialog";
 import {
   EditorFooter,
   type EditorViewMode,
@@ -32,25 +29,11 @@ import { KonvaCanvas } from "@/components/editor/KonvaCanvas";
 import { LayersPanel } from "@/components/editor/LayersPanel";
 import { PageCarousel } from "@/components/editor/PageCarousel";
 import { PropertiesPanel } from "@/components/editor/PropertiesPanel";
-import { QuickAiEditDialog } from "@/components/editor/QuickAiEditDialog";
 import { RevisionPanel } from "@/components/editor/RevisionPanel";
 import { VerticalScrollView } from "@/components/editor/VerticalScrollView";
 import { GalleryPicker } from "@/components/GalleryPicker";
 import { ResizablePanel } from "@/components/ui/resizable-panel";
 import { VerticalResizablePanel } from "@/components/ui/vertical-resizable-panel";
-import { getGeminiApiKey } from "@/lib/gemini-store";
-import {
-  type CanvasContext,
-  type CarouselGeneratorConfig,
-  type CarouselSlideKonva,
-  generateCarouselKonvaFull,
-  generateCarouselKonvaTemplate,
-  type KonvaLayerSpec,
-} from "@/lib/gemini-text";
-import {
-  resolveFormattedEmoji,
-  resolveIconToDataUrl,
-} from "@/lib/icon-resolver";
 import {
   deleteRecovery,
   loadRecovery,
@@ -78,7 +61,6 @@ interface ImageEditorProps {
   thumbnail: ThumbnailItem;
   onClose: () => void;
   onExport: () => void;
-  onAiGenerate: () => void;
   onOpenSettings: () => void;
 }
 
@@ -88,7 +70,6 @@ export function ImageEditor({
   thumbnail,
   onClose,
   onExport,
-  onAiGenerate,
   onOpenSettings,
 }: ImageEditorProps) {
   const theme = useAppSettingsStore((s) => s.theme);
@@ -124,10 +105,6 @@ export function ImageEditor({
   const editorDragCounterRef = useRef(0);
   const [projectId, setProjectId] = useState<string | null>(thumbnail.id);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [showColorBgDialog, setShowColorBgDialog] = useState(false);
-  const [showQuickAiEditDialog, setShowQuickAiEditDialog] = useState(false);
-  const [showBgRemovalPreprocessDialog, setShowBgRemovalPreprocessDialog] =
-    useState(false);
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
   const [showIconPicker, setShowIconPicker] = useState(false);
   const [showLogoPicker, setShowLogoPicker] = useState(false);
@@ -204,7 +181,7 @@ export function ImageEditor({
     const toastIds = activeToastIdsRef.current;
     return () => {
       for (const id of toastIds) {
-        sileo.dismiss(id);
+        sileo.dismiss(String(id));
       }
     };
   }, []);
@@ -303,7 +280,6 @@ export function ImageEditor({
     lastTabIdRef.current = tabId;
 
     // Reset transient dialog/processing state
-    setShowColorBgDialog(false);
     setShowGalleryPicker(false);
     setShowIconPicker(false);
     setShowLogoPicker(false);
@@ -752,159 +728,6 @@ export function ImageEditor({
     [addImageLayer, addThumbnail, canvasSize]
   );
 
-  const handleUpscaleLayer = useCallback(
-    async (scale: 2 | 4, model: string) => {
-      const activeLayer = layers.find((l) => l.id === activeLayerId);
-      if (!activeLayer || activeLayer.type !== "image") return;
-      setIsProcessing(true);
-      const toastId = sileo.show({
-        title: `Upscaling ${scale}×… this may take a moment`,
-        type: "loading",
-        duration: null,
-      }) as string;
-      activeToastIdsRef.current.add(toastId);
-      try {
-        const { getUpscalerStatus, downloadUpscaler, upscaleImage } =
-          await import("@/lib/upscale");
-        const status = await getUpscalerStatus();
-        if (!status.available) {
-          sileo.show({
-            title: "Downloading upscaler (first run only)…",
-            type: "loading",
-            duration: null,
-            id: toastId,
-          } as any);
-          await downloadUpscaler();
-        }
-        // x4plus models only run at 4×; handle 2× by resizing the output
-        const result = await upscaleImage(
-          (activeLayer as import("@/stores/use-editor-store").ImageLayer)
-            .dataUrl,
-          4,
-          model
-        );
-        const img = new window.Image();
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = reject;
-          img.src = result;
-        });
-        let finalDataUrl = result;
-        let finalW = img.naturalWidth;
-        let finalH = img.naturalHeight;
-        if (scale === 2) {
-          finalW = Math.round(img.naturalWidth / 2);
-          finalH = Math.round(img.naturalHeight / 2);
-          const resizeCanvas = document.createElement("canvas");
-          resizeCanvas.width = finalW;
-          resizeCanvas.height = finalH;
-          resizeCanvas.getContext("2d")!.drawImage(img, 0, 0, finalW, finalH);
-          finalDataUrl = resizeCanvas.toDataURL("image/png");
-        }
-        addImageLayer(finalDataUrl, finalW, finalH);
-        sileo.success({
-          title: `Upscaled ${scale}× — new layer added`,
-          id: toastId,
-        } as any);
-      } catch (error) {
-        sileo.error({
-          title: error instanceof Error ? error.message : "Upscaling failed",
-          id: toastId,
-        } as any);
-      } finally {
-        activeToastIdsRef.current.delete(toastId);
-        setIsProcessing(false);
-      }
-    },
-    [activeLayerId, layers, addImageLayer]
-  );
-
-  const runBgRemoval = useCallback(
-    async (
-      dataUrl: string,
-      options?: import("@/lib/bg-removal-pipeline").BgRemovalPipelineOptions
-    ) => {
-      setIsProcessing(true);
-      const toastId = sileo.show({
-        title: "Removing background...",
-        type: "loading",
-        duration: null,
-      }) as string;
-      activeToastIdsRef.current.add(toastId);
-      try {
-        const { runBgRemovalPipeline } = await import(
-          "@/lib/bg-removal-pipeline"
-        );
-        const result = await runBgRemovalPipeline(
-          dataUrl,
-          (stage) =>
-            sileo.show({
-              title: stage,
-              type: "loading",
-              duration: null,
-              id: toastId,
-            } as any),
-          options
-        );
-        const img = new window.Image();
-        img.onload = () => addImageLayer(result.dataUrl, img.width, img.height);
-        img.src = result.dataUrl;
-        const message =
-          result.kind === "gemini-only"
-            ? "Background replaced with color"
-            : "Background removed";
-        sileo.success({ title: message, id: toastId } as any);
-      } catch (error) {
-        sileo.error({
-          title:
-            error instanceof Error
-              ? error.message
-              : "Failed to remove background",
-          id: toastId,
-        } as any);
-      } finally {
-        activeToastIdsRef.current.delete(toastId);
-        setIsProcessing(false);
-      }
-    },
-    [addImageLayer]
-  );
-
-  const handleRemoveBackground = useCallback(async () => {
-    const activeLayer = layers.find((l) => l.id === activeLayerId);
-    if (!activeLayer || activeLayer.type !== "image") {
-      return;
-    }
-    // When Gemini pre-processing is enabled, let the user enter a prompt and
-    // pick a background color first, then run the full preprocess + removal.
-    // Only show the dialog if a Gemini key is set; otherwise fall through to
-    // direct local removal so the action still works.
-    if (useAppSettingsStore.getState().bgRemovalGeminiEnabled) {
-      const apiKey = await getGeminiApiKey();
-      if (apiKey) {
-        setShowBgRemovalPreprocessDialog(true);
-        return;
-      }
-    }
-    await runBgRemoval((activeLayer as ImageLayer).dataUrl);
-  }, [activeLayerId, layers, runBgRemoval]);
-
-  const handleRemoveBackgroundWithPreprocess = useCallback(
-    (color: string, prompt: string) => {
-      const activeLayer = layers.find((l) => l.id === activeLayerId);
-      if (!activeLayer || activeLayer.type !== "image") {
-        return;
-      }
-      setShowBgRemovalPreprocessDialog(false);
-      void runBgRemoval((activeLayer as ImageLayer).dataUrl, {
-        geminiColor: color,
-        geminiPrompt: prompt,
-        forceRemove: true,
-      });
-    },
-    [activeLayerId, layers, runBgRemoval]
-  );
-
   const handleSmartCrop = useCallback(() => {
     const activeLayer = layers.find((l) => l.id === activeLayerId);
     if (!activeLayer || activeLayer.type !== "image") return;
@@ -968,119 +791,6 @@ export function ImageEditor({
     };
     img.src = (activeLayer as ImageLayer).dataUrl;
   }, [activeLayerId, layers]);
-
-  const handleAddColorBackground = useCallback(
-    async (color: string, extraPrompt: string) => {
-      const activeLayer = layers.find((l) => l.id === activeLayerId);
-      if (!activeLayer || activeLayer.type !== "image") {
-        return;
-      }
-      setShowColorBgDialog(false);
-      setIsProcessing(true);
-      const toastId = sileo.show({
-        title: "Adding color background...",
-        type: "loading",
-        duration: null,
-      }) as string;
-      activeToastIdsRef.current.add(toastId);
-      try {
-        const apiKey = await getGeminiApiKey();
-        if (!apiKey) {
-          throw new Error(
-            "Gemini API key not set. Add it in Settings → API Keys."
-          );
-        }
-        const { generateImageWithGemini, base64ToDataUrl } = await import(
-          "@/lib/gemini-image"
-        );
-        const { useAppSettingsStore } = await import(
-          "@/stores/use-app-settings-store"
-        );
-        const model = useAppSettingsStore.getState()
-          .bgRemovalGeminiModel as import("@/lib/gemini-image").GeminiImageModel;
-        const extra = extraPrompt.trim();
-        const prompt = `Replace the background of this image with a solid flat ${color} color. Keep the subject (person, object, or foreground element) exactly as-is. Output the full image with the new solid color background.${extra ? ` Additional instructions: ${extra}` : ""}`;
-        const result = await generateImageWithGemini(apiKey, model, prompt, [
-          (activeLayer as ImageLayer).dataUrl,
-        ]);
-        const resultDataUrl = base64ToDataUrl(
-          result.imageBase64,
-          result.mimeType
-        );
-        const img = new window.Image();
-        img.onload = () => addImageLayer(resultDataUrl, img.width, img.height);
-        img.src = resultDataUrl;
-        sileo.success({ title: "Color background added", id: toastId } as any);
-      } catch (error) {
-        sileo.error({
-          title:
-            error instanceof Error ? error.message : "Failed to add background",
-          id: toastId,
-        } as any);
-      } finally {
-        activeToastIdsRef.current.delete(toastId);
-        setIsProcessing(false);
-      }
-    },
-    [activeLayerId, layers, addImageLayer]
-  );
-
-  const handleQuickAiEdit = useCallback(
-    async (prompt: string) => {
-      const activeLayer = layers.find((l) => l.id === activeLayerId);
-      if (!activeLayer || activeLayer.type !== "image") {
-        return;
-      }
-      setShowQuickAiEditDialog(false);
-      setIsProcessing(true);
-      const toastId = sileo.show({
-        title: "Applying AI edit...",
-        type: "loading",
-        duration: null,
-      }) as string;
-      activeToastIdsRef.current.add(toastId);
-      try {
-        const apiKey = await getGeminiApiKey();
-        if (!apiKey) {
-          throw new Error(
-            "Gemini API key not set. Add it in Settings → API Keys."
-          );
-        }
-        const { generateImageWithGemini, base64ToDataUrl } = await import(
-          "@/lib/gemini-image"
-        );
-        const { useAppSettingsStore } = await import(
-          "@/stores/use-app-settings-store"
-        );
-        const model = useAppSettingsStore.getState()
-          .bgRemovalGeminiModel as import("@/lib/gemini-image").GeminiImageModel;
-        const result = await generateImageWithGemini(apiKey, model, prompt, [
-          (activeLayer as ImageLayer).dataUrl,
-        ]);
-        const resultDataUrl = base64ToDataUrl(
-          result.imageBase64,
-          result.mimeType
-        );
-        const img = new window.Image();
-        img.onload = () => addImageLayer(resultDataUrl, img.width, img.height);
-        img.src = resultDataUrl;
-        sileo.success({
-          title: "AI edit applied as new layer",
-          id: toastId,
-        } as any);
-      } catch (error) {
-        sileo.error({
-          title:
-            error instanceof Error ? error.message : "Failed to apply AI edit",
-          id: toastId,
-        } as any);
-      } finally {
-        activeToastIdsRef.current.delete(toastId);
-        setIsProcessing(false);
-      }
-    },
-    [activeLayerId, layers, addImageLayer]
-  );
 
   const handleSave = useCallback(async () => {
     if (!exportRef.current || isSaving) {
@@ -1278,54 +988,18 @@ export function ImageEditor({
           e.preventDefault();
           setShowLogoPicker(true);
           sileo.info({ title: "Logo Picker (L)" });
-        } else if (e.key.toLowerCase() === "g") {
-          if (useAppSettingsStore.getState().experimentalFeaturesEnabled) {
-            e.preventDefault();
-            setShowCarouselGenerator(true);
-            sileo.info({ title: "Generate Carousel (G)" });
-          }
-        } else if (e.key.toLowerCase() === "x") {
-          e.preventDefault();
-          const { activeLayerIds: ids, layers: ls } = useEditorStore.getState();
-          const al = ls.find((l) => l.id === ids[0]);
-          if (al?.type === "image") handleRemoveBackground();
-          else sileo.info({ title: "Select an image layer first" });
         } else if (e.key.toLowerCase() === "q") {
           e.preventDefault();
           const { activeLayerIds: ids, layers: ls } = useEditorStore.getState();
           const al = ls.find((l) => l.id === ids[0]);
           if (al?.type === "image") handleSmartCrop();
           else sileo.info({ title: "Select an image layer first" });
-        } else if (e.key.toLowerCase() === "a") {
-          e.preventDefault();
-          onAiGenerate();
-        } else if (e.key.toLowerCase() === "p") {
-          e.preventDefault();
-          const { activeLayerIds: ids, layers: ls } = useEditorStore.getState();
-          const al = ls.find((l) => l.id === ids[0]);
-          if (al?.type === "image") setShowColorBgDialog(true);
-          else sileo.info({ title: "Select an image layer first" });
-        } else if (e.key.toLowerCase() === "z" && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          const { activeLayerIds: ids, layers: ls } = useEditorStore.getState();
-          const al = ls.find((l) => l.id === ids[0]);
-          if (al?.type === "image") setShowQuickAiEditDialog(true);
-          else sileo.info({ title: "Select an image layer first" });
         }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    handleSave,
-    undo,
-    redo,
-    handleRemoveBackground,
-    handleSmartCrop,
-    onAiGenerate,
-    onExport,
-    addThumbnail,
-  ]);
+  }, [handleSave, undo, redo, handleSmartCrop, onExport, addThumbnail]);
 
   const handleNameChange = useCallback(
     (name: string) => {
@@ -1347,204 +1021,6 @@ export function ImageEditor({
   );
 
   const effectiveScale = fitScale * zoom;
-
-  // Helper to apply a single layer spec from AI-generated Konva JSON
-  const applyLayerSpec = useCallback((spec: KonvaLayerSpec) => {
-    const store = useEditorStore.getState();
-
-    if (spec.type === "text" && spec.text) {
-      store.addTextLayer(spec.text);
-      const id = store.activeLayerIds[0];
-      if (id) {
-        store.updateLayer(id, {
-          name: spec.name || "Text",
-          x: spec.x ?? 50,
-          y: spec.y ?? 50,
-          fontSize: spec.fontSize ?? 32,
-          fontFamily: spec.fontFamily ?? "Inter",
-          fontStyle: spec.fontStyle ?? "normal",
-          fill: spec.fill ?? "#1f2937",
-        });
-      }
-    } else if (spec.type === "shape") {
-      store.addShapeLayer(spec.shapeType ?? "rect");
-      const id = store.activeLayerIds[0];
-      if (id) {
-        store.updateLayer(id, {
-          name: spec.name || "Shape",
-          x: spec.x ?? 0,
-          y: spec.y ?? 0,
-          width: spec.width ?? 200,
-          height: spec.height ?? 200,
-          fill: spec.fill ?? "#3b82f6",
-          stroke: spec.stroke ?? "",
-          strokeWidth: spec.strokeWidth ?? 0,
-          cornerRadius: spec.cornerRadius ?? 0,
-        });
-      }
-    } else if (spec.type === "icon" && spec.iconKeyword) {
-      const iconResult = resolveIconToDataUrl(
-        spec.iconKeyword,
-        spec.iconSize || 64,
-        spec.iconColor || spec.fill || "#000000"
-      );
-      if (iconResult) {
-        store.addImageLayer(
-          iconResult.dataUrl,
-          spec.width || 64,
-          spec.height || 64
-        );
-        const id = store.activeLayerIds[0];
-        if (id) {
-          store.updateLayer(id, {
-            name: spec.name || `Icon: ${spec.iconKeyword}`,
-            x: spec.x ?? 0,
-            y: spec.y ?? 0,
-          });
-        }
-      }
-    } else if (spec.type === "emoji" && spec.emojiKeyword) {
-      const emojiData = resolveFormattedEmoji(spec.emojiKeyword);
-      if (emojiData) {
-        store.addImageLayer(emojiData.url, spec.width || 64, spec.height || 64);
-        const id = store.activeLayerIds[0];
-        if (id) {
-          store.updateLayer(id, {
-            name: spec.name || `Emoji: ${spec.emojiKeyword}`,
-            x: spec.x ?? 0,
-            y: spec.y ?? 0,
-          });
-        }
-      }
-    }
-  }, []);
-
-  // Get current canvas context for template mode
-  const getCanvasContext = useCallback((): CanvasContext => {
-    const store = useEditorStore.getState();
-    const currentPage = store.pages[store.activePageIndex];
-    return {
-      width: canvasSize.width,
-      height: canvasSize.height,
-      layers: (currentPage?.layers || []).map((l) => ({
-        name: l.name || "Layer",
-        type: l.type,
-        x: l.x,
-        y: l.y,
-        width: "width" in l ? l.width : undefined,
-        height: "height" in l ? l.height : undefined,
-      })),
-    };
-  }, [canvasSize]);
-
-  const handleGenerateCarousel = useCallback(
-    async (config: CarouselGeneratorConfig) => {
-      const apiKey = await getGeminiApiKey();
-      if (!apiKey) {
-        sileo.error({ title: "Please set your Gemini API key in Settings" });
-        return;
-      }
-
-      setIsProcessing(true);
-      setShowCarouselGenerator(false);
-      const toastId = sileo.show({
-        title: "Generating carousel with Gemini AI...",
-        type: "loading",
-        duration: null,
-      }) as string;
-      activeToastIdsRef.current.add(toastId);
-
-      try {
-        let slides: CarouselSlideKonva[];
-
-        if (config.mode === "full") {
-          slides = await generateCarouselKonvaFull(
-            apiKey,
-            config,
-            canvasSize.width,
-            canvasSize.height
-          );
-        } else {
-          const context = getCanvasContext();
-          slides = await generateCarouselKonvaTemplate(
-            apiKey,
-            config,
-            context,
-            config.count
-          );
-        }
-
-        const state = useEditorStore.getState();
-        const isPage0Empty =
-          state.pages.length === 1 &&
-          (state.pages[0].layers.length === 0 ||
-            (state.pages[0].layers.length === 1 &&
-              state.pages[0].layers[0].name === "Background Layer"));
-
-        for (let i = 0; i < slides.length; i++) {
-          const slide = slides[i];
-
-          if (config.mode === "full") {
-            // Full mode: Create new pages with all layers
-            if (i === 0 && isPage0Empty) {
-              // Reuse page 0
-            } else {
-              useEditorStore.getState().addPage();
-            }
-
-            // Apply each layer spec from the AI
-            for (const layerSpec of slide.layers) {
-              applyLayerSpec(layerSpec);
-            }
-          } else {
-            // Template mode: Duplicate current page and update matching layers
-            if (i > 0) {
-              useEditorStore.getState().duplicatePage(state.activePageIndex);
-            }
-
-            const currentPage =
-              useEditorStore.getState().pages[
-                useEditorStore.getState().activePageIndex
-              ];
-
-            // Update layers by matching names
-            for (const update of slide.layers) {
-              const targetLayer = currentPage.layers.find(
-                (l) => l.name === update.name
-              );
-              if (targetLayer && update.text) {
-                useEditorStore.getState().updateLayer(targetLayer.id, {
-                  text: update.text,
-                  fill:
-                    update.fill ||
-                    (targetLayer as unknown as { fill?: string }).fill,
-                });
-              }
-            }
-          }
-        }
-
-        // Go back to first page
-        useEditorStore.getState().setActivePage(0);
-
-        sileo.success({
-          title: `Generated ${slides.length} slides!`,
-          id: toastId,
-        } as any);
-      } catch (error) {
-        console.error("Carousel generation failed:", error);
-        sileo.error({
-          title: "Failed to generate carousel. Check console for details.",
-          id: toastId,
-        } as any);
-      } finally {
-        activeToastIdsRef.current.delete(toastId);
-        setIsProcessing(false);
-      }
-    },
-    [canvasSize, applyLayerSpec, getCanvasContext]
-  );
-  const [showCarouselGenerator, setShowCarouselGenerator] = useState(false);
 
   const handleAddIcon = useCallback((dataUrl: string) => {
     const img = new window.Image();
@@ -1593,24 +1069,16 @@ export function ImageEditor({
         </div>
       )}
       <EditorHeader
-        hasUnsavedChanges={hasUnsavedChanges}
-        onClose={onClose}
         onNameChange={handleNameChange}
         onOpenSettings={onOpenSettings}
-        onShowConfirmClose={() => setShowConfirmClose(true)}
         projectName={projectName}
       />
 
       <div className="flex flex-1 overflow-hidden">
         <EditorToolbar
           isProcessing={isProcessing}
-          onAddColorBackground={() => setShowColorBgDialog(true)}
           onAddIcon={handleAddIcon}
           onAddImage={() => setShowGalleryPicker(true)}
-          onAiGenerate={onAiGenerate}
-          onGenerateCarousel={() => setShowCarouselGenerator(true)}
-          onQuickAiEdit={() => setShowQuickAiEditDialog(true)}
-          onRemoveBackground={handleRemoveBackground}
           onSaveLayerAsImage={() => {
             const activeLayer = layers.find((l) => l.id === activeLayerId);
             if (activeLayer?.type === "image") {
@@ -1622,7 +1090,6 @@ export function ImageEditor({
           onShowIconPickerChange={setShowIconPicker}
           onShowLogoPickerChange={setShowLogoPicker}
           onSmartCrop={handleSmartCrop}
-          onUpscaleLayer={handleUpscaleLayer}
           showIconPicker={showIconPicker}
           showLogoPicker={showLogoPicker}
         />
@@ -1912,34 +1379,6 @@ export function ImageEditor({
           />
         </ResizablePanel>
       </div>
-
-      <AddColorBackgroundDialog
-        isProcessing={isProcessing}
-        onConfirm={handleAddColorBackground}
-        onOpenChange={setShowColorBgDialog}
-        open={showColorBgDialog}
-      />
-
-      <QuickAiEditDialog
-        onConfirm={handleQuickAiEdit}
-        onOpenChange={setShowQuickAiEditDialog}
-        open={showQuickAiEditDialog}
-      />
-
-      <BgRemovalPreprocessDialog
-        onConfirm={handleRemoveBackgroundWithPreprocess}
-        onOpenChange={setShowBgRemovalPreprocessDialog}
-        open={showBgRemovalPreprocessDialog}
-      />
-
-      <CarouselGeneratorDialog
-        currentCanvasContext={
-          showCarouselGenerator ? getCanvasContext() : undefined
-        }
-        onGenerate={handleGenerateCarousel}
-        onOpenChange={setShowCarouselGenerator}
-        open={showCarouselGenerator}
-      />
 
       {showGalleryPicker && (
         <GalleryPicker

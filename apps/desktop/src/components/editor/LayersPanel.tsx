@@ -31,8 +31,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sileo } from "sileo";
 import { ScrollFadeEffect } from "@/components/scroll-fade-effect";
-import { generateThumbnailName } from "@/lib/gemini-rename";
-import { getGeminiApiKey } from "@/lib/gemini-store";
 import * as sounds from "@/lib/sounds";
 import { cn } from "@/lib/utils";
 import type { GroupLayer, Layer } from "@/stores/use-editor-store";
@@ -163,7 +161,6 @@ export function LayersPanel() {
     x: number;
     y: number;
   } | null>(null);
-  const [isRenaming, setIsRenaming] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -386,7 +383,7 @@ export function LayersPanel() {
     setEditingName("");
   }, []);
 
-  const handleAutoRenameActive = useCallback(async () => {
+  const handleAutoRenameActive = useCallback(() => {
     const activeLayer = layers.find((l) => activeLayerIds.includes(l.id));
     if (!activeLayer) return;
 
@@ -402,50 +399,10 @@ export function LayersPanel() {
       sileo.success({ title: "Layer renamed" });
       return;
     }
-    if (
-      activeLayer.type !== "image" &&
-      activeLayer.type !== "draw" &&
-      activeLayer.type !== "animated-image"
-    ) {
-      sileo.info({ title: "Auto-rename not supported for this layer type" });
-      return;
-    }
-
-    const apiKey = await getGeminiApiKey();
-    if (!apiKey) {
-      sileo.error({
-        title: "Gemini API key not set. Add it in Settings → API Keys.",
-      });
-      return;
-    }
-
-    setIsRenaming(true);
-    const toastId = sileo.show({
-      title: "Renaming…",
-      type: "loading",
-      duration: null,
-    }) as string;
-    try {
-      const dataUrl =
-        activeLayer.type === "animated-image"
-          ? activeLayer.frames[0]
-          : activeLayer.dataUrl;
-      const name = await generateThumbnailName(apiKey, dataUrl);
-      updateLayer(activeLayer.id, { name });
-      sileo.success({ title: `Renamed to "${name}"`, id: toastId } as any);
-    } catch {
-      sileo.error({ title: "Failed to rename", id: toastId } as any);
-    } finally {
-      setIsRenaming(false);
-    }
+    sileo.info({ title: "Auto-rename not supported for this layer type" });
   }, [layers, activeLayerIds, updateLayer]);
 
-  const handleAutoRenameAll = useCallback(async () => {
-    const imageLayers = layers.filter(
-      (l) =>
-        l.type === "image" || l.type === "draw" || l.type === "animated-image"
-    );
-
+  const handleAutoRenameAll = useCallback(() => {
     for (const layer of layers) {
       if (layer.type === "text") {
         updateLayer(layer.id, {
@@ -455,44 +412,7 @@ export function LayersPanel() {
         updateLayer(layer.id, { name: `${layer.fill} ${layer.shapeType}` });
       }
     }
-
-    if (imageLayers.length === 0) {
-      sileo.success({ title: "All layers renamed" });
-      return;
-    }
-
-    const apiKey = await getGeminiApiKey();
-    if (!apiKey) {
-      sileo.error({
-        title: "Gemini API key not set. Add it in Settings → API Keys.",
-      });
-      return;
-    }
-
-    setIsRenaming(true);
-    const toastId = sileo.show({
-      title: `Renaming ${imageLayers.length} image layer(s)…`,
-      type: "loading",
-      duration: null,
-    }) as string;
-    try {
-      await Promise.all(
-        imageLayers.map(async (layer) => {
-          const dataUrl =
-            layer.type === "animated-image" ? layer.frames[0] : layer.dataUrl;
-          const name = await generateThumbnailName(apiKey, dataUrl);
-          updateLayer(layer.id, { name });
-        })
-      );
-      sileo.success({ title: "All layers renamed", id: toastId } as any);
-    } catch {
-      sileo.error({
-        title: "Failed to rename some layers",
-        id: toastId,
-      } as any);
-    } finally {
-      setIsRenaming(false);
-    }
+    sileo.success({ title: "All layers renamed" });
   }, [layers, updateLayer]);
 
   const handleCreateGroup = useCallback(() => {
@@ -887,16 +807,11 @@ export function LayersPanel() {
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
-              <DropdownMenuTrigger
-                className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-                disabled={isRenaming}
-              >
-                <Sparkles
-                  className={cn("size-3.5", isRenaming && "animate-pulse")}
-                />
+              <DropdownMenuTrigger className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-30">
+                <Sparkles className="size-3.5" />
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent>Auto-rename with AI</TooltipContent>
+            <TooltipContent>Auto-rename layers</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start" side="top">
             <DropdownMenuItem

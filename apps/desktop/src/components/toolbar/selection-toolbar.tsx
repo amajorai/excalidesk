@@ -6,10 +6,7 @@ import {
   Download,
   FolderOpen,
   Loader2,
-  PaintBucket,
-  Sparkles,
   Trash2,
-  Wand2,
   X,
 } from "lucide-react";
 import * as sounds from "@/lib/sounds";
@@ -20,9 +17,6 @@ interface SelectionToolbarProps {
   onClearSelection: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  onRemoveBackground: () => void;
-  onAddColorBackground: () => void;
-  onAutoRename: () => void;
   onExport?: () => void;
   onMoveToFolder?: () => void;
   onArchive?: () => void;
@@ -34,9 +28,6 @@ export function SelectionToolbar({
   onClearSelection,
   onDuplicate,
   onDelete,
-  onRemoveBackground,
-  onAddColorBackground,
-  onAutoRename,
   onExport,
   onMoveToFolder,
   onArchive,
@@ -84,24 +75,6 @@ export function SelectionToolbar({
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
-            onClick={() => {
-              sounds.click();
-              onAutoRename();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            <Sparkles className="mr-2 size-4" />
-            Auto Rename
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          <span>AI rename selected thumbnails</span>
-        </TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
             className="text-destructive hover:text-destructive"
             onClick={() => {
               sounds.delete_();
@@ -116,42 +89,6 @@ export function SelectionToolbar({
         </TooltipTrigger>
         <TooltipContent>
           <span>Delete or Backspace</span>
-        </TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            onClick={() => {
-              sounds.click();
-              onRemoveBackground();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            <Wand2 className="mr-2 size-4" />
-            Remove BG
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          <span>Ctrl+B</span>
-        </TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            onClick={() => {
-              sounds.click();
-              onAddColorBackground();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            <PaintBucket className="mr-2 size-4" />
-            Add Color BG
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          <span>Replace background with a solid color</span>
         </TooltipContent>
       </Tooltip>
       {onMoveToFolder && (

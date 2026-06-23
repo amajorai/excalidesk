@@ -10,15 +10,7 @@ const PERSISTED_TABS_KEY = "persisted_open_tabs";
 
 // The set of full-screen "pages" that can each live in their own tab, exactly
 // like a browser tab. Mirrors the `Page` union in App.tsx / use-navigation-store.
-export type PageId =
-  | "gallery"
-  | "ai-generate"
-  | "ai-projects"
-  | "trash"
-  | "settings"
-  | "explore"
-  | "my-channel"
-  | "archive";
+export type PageId = "gallery" | "trash" | "settings" | "archive";
 
 export interface ProjectTabEntry {
   kind: "project";
@@ -337,7 +329,10 @@ export const useTabsStore = create<TabsState>()((set, get) => {
             ? { kind: "project", thumbnailId: t.thumbnailId }
             : { kind: "page", page: t.page }
         );
-        const store = await load(TABS_STORE_NAME, { autoSave: true });
+        const store = await load(TABS_STORE_NAME, {
+          defaults: {},
+          autoSave: true,
+        });
         await store.set(PERSISTED_TABS_KEY, descriptors);
         await store.save();
       } catch (error) {
@@ -352,7 +347,10 @@ export const useTabsStore = create<TabsState>()((set, get) => {
         );
         if (!useAppSettingsStore.getState().persistTabs) return;
 
-        const store = await load(TABS_STORE_NAME, { autoSave: false });
+        const store = await load(TABS_STORE_NAME, {
+          defaults: {},
+          autoSave: false,
+        });
         const raw = await store.get<unknown>(PERSISTED_TABS_KEY);
         if (!Array.isArray(raw) || raw.length === 0) return;
 
