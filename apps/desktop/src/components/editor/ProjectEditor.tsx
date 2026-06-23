@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExcalidrawEditor } from "@/components/ExcalidrawEditor";
 import { logger } from "@/lib/logger";
 import { loadScene, saveScene } from "@/lib/scene-storage";
+import { exportSceneThumbnail } from "@/lib/scene-thumbnail";
 import { useGalleryStore } from "@/stores/use-gallery-store";
 
 const SAVE_DEBOUNCE_MS = 500;
@@ -100,8 +101,21 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
             snapshot.appState,
             snapshot.files
           );
-          // Touch the project's updatedAt so the gallery sort reflects edits.
-          await useGalleryStore.getState().touchUpdatedAt(projectId);
+          // Refresh the gallery thumbnail from the current scene. A scene with no
+          // visible elements returns null, so we leave the placeholder in place
+          // and just bump updatedAt for the gallery sort.
+          const thumbnailDataUrl = await exportSceneThumbnail(
+            snapshot.elements,
+            snapshot.appState,
+            snapshot.files
+          );
+          if (thumbnailDataUrl) {
+            await useGalleryStore
+              .getState()
+              .updateThumbnail(projectId, thumbnailDataUrl);
+          } else {
+            await useGalleryStore.getState().touchUpdatedAt(projectId);
+          }
         } catch (err) {
           logger.error(
             { err, projectId },

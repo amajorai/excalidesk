@@ -37,6 +37,7 @@ import {
   useGalleryStore,
 } from "@/stores/use-gallery-store";
 import { useNavigationStore } from "@/stores/use-navigation-store";
+import { useSelectionStore } from "@/stores/use-selection-store";
 import { useTabsStore } from "@/stores/use-tabs-store";
 
 export type ViewMode = "3" | "4" | "5" | "row";
@@ -66,7 +67,7 @@ export default function App() {
     null
   );
 
-  const saveProject = useGalleryStore((s) => s.saveProject);
+  const createProject = useGalleryStore((s) => s.createProject);
   const thumbnails = useGalleryStore((s) => s.thumbnails);
   const isGalleryLoaded = useGalleryStore((s) => s.isLoaded);
 
@@ -143,16 +144,42 @@ export default function App() {
     );
   }
 
-  // TODO(#10/#11): Gallery-level export was driven by the Konva ExportDialog,
-  // which was removed with the Konva editor. Excalidraw provides in-canvas export
-  // for now; gallery thumbnail export will be rewired in a later unit. These stay
-  // as no-ops so the gallery/toolbar callback props keep their contract.
-  const requestExportThumbnail = (_thumbnail: ThumbnailItem) => {
-    // intentionally no-op until gallery export is rewired
+  // Gallery export renders the stored Excalidraw scene to a full-resolution PNG
+  // and prompts for a save location. Empty scenes are skipped with a notice.
+  const requestExportThumbnail = async (thumbnail: ThumbnailItem) => {
+    const { exportProjectAsPng } = await import("@/lib/scene-thumbnail");
+    const ok = await exportProjectAsPng(thumbnail.id, thumbnail.name);
+    if (ok) {
+      sileo.success({ title: `Exported "${thumbnail.name}"` });
+    } else {
+      sileo.info({ title: "Nothing to export — this drawing is empty" });
+    }
   };
 
-  const handleExportSelected = () => {
-    // intentionally no-op until gallery export is rewired
+  const handleExportSelected = async () => {
+    const ids = Array.from(useSelectionStore.getState().selectedIds);
+    if (ids.length === 0) {
+      return;
+    }
+    const { exportProjectAsPng } = await import("@/lib/scene-thumbnail");
+    const { thumbnails: current } = useGalleryStore.getState();
+    let exported = 0;
+    for (const id of ids) {
+      const thumb = current.find((t) => t.id === id);
+      if (!thumb) {
+        continue;
+      }
+      // Sequential so each save dialog is shown one at a time.
+      const ok = await exportProjectAsPng(thumb.id, thumb.name);
+      if (ok) {
+        exported += 1;
+      }
+    }
+    if (exported > 0) {
+      sileo.success({
+        title: `Exported ${exported} drawing${exported > 1 ? "s" : ""}`,
+      });
+    }
   };
 
   const handleEditThumbnail = (thumbnail: ThumbnailItem) => {
@@ -170,38 +197,10 @@ export default function App() {
     height: number,
     name: string
   ) => {
-    const bgLayer: any = {
-      id: crypto.randomUUID(),
-      type: "shape",
-      shapeType: "rect",
-      name: "Background Layer",
-      locked: true,
-      visible: true,
-      x: 0,
-      y: 0,
-      width,
-      height,
-      fill: "#ffffff",
-      stroke: "",
-      strokeWidth: 0,
-      rotation: 0,
-      scaleX: 1,
-      scaleY: 1,
-      opacity: 1,
-      cornerRadius: 0,
-    };
-
-    const previewDataUrl =
-      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAA1JREFUGFdj+P///38ACfsD/QVkeKcAAAAASUVORK5CYII=";
-
-    const id = await saveProject(
-      null,
-      name,
-      previewDataUrl,
-      [bgLayer],
-      width,
-      height
-    );
+    // Create a blank scene project: a thumbnails row with no image files yet.
+    // The Excalidraw scene starts empty; the first edit exports a thumbnail and
+    // the scene is persisted to `scenes/{id}/scene.json` by the ProjectEditor.
+    const id = await createProject(name, width, height);
 
     const newThumbnail = useGalleryStore
       .getState()

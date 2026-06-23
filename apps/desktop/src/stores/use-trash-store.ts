@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { getDb } from "@/lib/db";
 import { logger } from "@/lib/logger";
+import { deleteScene } from "@/lib/scene-storage";
 import {
   deleteFromTrash,
   loadTrashPreview,
@@ -258,8 +259,10 @@ export const useTrashStore = create<TrashState>()((set, get) => ({
   deletePermanently: async (id) => {
     logger.info({ itemId: id }, "[Trash] Permanently deleting");
 
-    // Delete files from trash directory
+    // Delete files from trash directory and the project's Excalidraw scene dir
+    // so no orphaned `scenes/{id}/` remains.
     await deleteFromTrash(id);
+    await deleteScene(id);
 
     set((state) => {
       const newCache = new Map(state.previewCache);
@@ -289,8 +292,10 @@ export const useTrashStore = create<TrashState>()((set, get) => ({
       "[Trash] Batch permanently deleting items"
     );
 
-    // Parallel file deletes
-    await Promise.all(ids.map((id) => deleteFromTrash(id)));
+    // Parallel file deletes (trash dir + scene dir) for each project.
+    await Promise.all(
+      ids.flatMap((id) => [deleteFromTrash(id), deleteScene(id)])
+    );
 
     set((state) => {
       const newCache = new Map(state.previewCache);
@@ -336,6 +341,7 @@ export const useTrashStore = create<TrashState>()((set, get) => ({
 
     for (const item of items) {
       await deleteFromTrash(item.id);
+      await deleteScene(item.id);
     }
 
     set({ trashItems: [], previewCache: new Map() });
@@ -366,6 +372,7 @@ export const useTrashStore = create<TrashState>()((set, get) => ({
 
     for (const item of expiredItems) {
       await deleteFromTrash(item.id);
+      await deleteScene(item.id);
     }
 
     const expiredIds = new Set(expiredItems.map((i) => i.id));

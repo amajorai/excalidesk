@@ -61,6 +61,11 @@ interface GalleryState {
   setSortField: (field: SortField) => void;
   setSortOrder: (order: SortOrder) => void;
   addThumbnail: (dataUrl: string, name?: string) => Promise<string>;
+  createProject: (
+    name: string,
+    canvasWidth?: number,
+    canvasHeight?: number
+  ) => Promise<string>;
   duplicateThumbnail: (id: string) => Promise<void>;
   duplicateThumbnailsBatch: (ids: string[]) => Promise<void>;
   deleteThumbnailsBatch: (ids: string[]) => Promise<void>;
@@ -147,6 +152,44 @@ export const useGalleryStore = create<GalleryState>()((set, get) => ({
       logger.info({ thumbnailId: id }, "[Gallery] Thumbnail saved");
     } catch (error) {
       logger.error({ err: error }, "[Gallery] Failed to save thumbnail");
+      set({ dbError: String(error) });
+    }
+
+    return id;
+  },
+
+  createProject: async (name, canvasWidth, canvasHeight) => {
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    const itemName = name.trim() || "Untitled";
+
+    logger.info({ itemName }, "[Gallery] Creating project");
+
+    // A brand-new drawing has no image files yet — the gallery renders the
+    // placeholder state until the first edit exports a thumbnail. The scene
+    // itself lives in `scenes/{id}/scene.json`, written by the ProjectEditor.
+    const newItem: ThumbnailItem = {
+      id,
+      name: itemName,
+      createdAt: now,
+      updatedAt: now,
+      canvasWidth,
+      canvasHeight,
+    };
+
+    set((state) => ({
+      thumbnails: [newItem, ...state.thumbnails],
+    }));
+
+    try {
+      const database = await getDb();
+      await database.execute(
+        "INSERT INTO thumbnails (id, name, createdAt, updatedAt, canvasWidth, canvasHeight) VALUES ($1, $2, $3, $4, $5, $6)",
+        [id, itemName, now, now, canvasWidth ?? null, canvasHeight ?? null]
+      );
+      logger.info({ projectId: id }, "[Gallery] Project created");
+    } catch (error) {
+      logger.error({ err: error }, "[Gallery] Failed to create project");
       set({ dbError: String(error) });
     }
 
