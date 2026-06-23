@@ -6,7 +6,6 @@
 } from "@repo/ui/dialog";
 import { Input } from "@repo/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
-import { invoke } from "@tauri-apps/api/core";
 import { Loader2, Moon, Search, Sun, Type } from "lucide-react";
 import {
   forwardRef,
@@ -23,6 +22,7 @@ import {
   getRecentLogos,
   type RecentLogo,
 } from "@/lib/recently-used";
+import type { InsertImageArgs } from "@/lib/scene-insert";
 import {
   dialogClose as playDialogClose,
   dialogOpen as playDialogOpen,
@@ -35,11 +35,22 @@ import {
   searchLogos,
   type ThemeOptions,
 } from "@/lib/svgl";
-import { useEditorStore } from "@/stores/use-editor-store";
+
+/** Longest side (canvas units) for an inserted logo icon. */
+const ICON_MAX_SIDE = 128;
+/** Longest side for an inserted wordmark (wider aspect, more room). */
+const WORDMARK_MAX_SIDE = 240;
 
 interface LogoPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Current editor theme — picks the default light/dark variant on insert. */
+  theme?: "light" | "dark";
+  /**
+   * Insert the chosen logo as an image into the current Excalidraw scene.
+   * Wired by ProjectEditor to `insertImageIntoScene`. Returns true on success.
+   */
+  onInsertImage: (args: InsertImageArgs) => boolean;
 }
 
 interface DisplayLogo {
@@ -155,15 +166,64 @@ function loadImageDimensions(
     const img = new window.Image();
     img.onload = () =>
       resolve({
-        width: img.naturalWidth || 128,
-        height: img.naturalHeight || 128,
+        width: img.naturalWidth || ICON_MAX_SIDE,
+        height: img.naturalHeight || ICON_MAX_SIDE,
       });
-    img.onerror = () => resolve({ width: 128, height: 128 });
+    img.onerror = () =>
+      resolve({ width: ICON_MAX_SIDE, height: ICON_MAX_SIDE });
     img.src = src;
   });
 }
 
-export function LogoPicker({ open, onOpenChange }: LogoPickerProps) {
+/**
+ * Resolve the concrete asset URL for an entry, honoring the editor theme.
+ *
+ * - If the entry already pins a variant (the user clicked the Light/Dark
+ *   button), use its `resolvedRoute` verbatim.
+ * - Otherwise, if the underlying asset is themed (`ThemeOptions`), pick the
+ *   variant matching the current theme.
+ * - Else fall back to the single default route.
+ */
+function resolveRouteForTheme(
+  entry: DisplayLogo,
+  theme: "light" | "dark" | undefined
+): string {
+  if (entry.variant) {
+    return entry.resolvedRoute;
+  }
+  const original = entry.originalRoute;
+  if (typeof original === "string") {
+    return original;
+  }
+  return theme === "dark" ? original.dark : original.light;
+}
+
+/** Fetch a raster asset and convert it to a base64 data URL via FileReader. */
+function fetchRasterAsDataUrl(url: string): Promise<string> {
+  return fetch(url)
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Failed to fetch logo: ${res.status}`);
+      }
+      return res.blob();
+    })
+    .then(
+      (blob) =>
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.onerror = () => reject(new Error("Failed to read logo blob"));
+          reader.readAsDataURL(blob);
+        })
+    );
+}
+
+export function LogoPicker({
+  open,
+  onOpenChange,
+  theme,
+  onInsertImage,
+}: LogoPickerProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [allLogos, setAllLogos] = useState<SvglLogo[]>([]);
   const [searchResults, setSearchResults] = useState<SvglLogo[] | null>(null);
@@ -212,36 +272,52 @@ export function LogoPicker({ open, onOpenChange }: LogoPickerProps) {
       playSelect();
       setLoadingKey(entry.variantKey);
       try {
-        const url = entry.resolvedRoute;
-
-        const b64 = await invoke<string>("fetch_as_base64", { url });
+        // The variant buttons already pin a concrete light/dark route. For
+        // entries without an explicit variant (a plain string route) we honor
+        // the editor theme when the underlying asset is themed, else fall back
+        // to the single default route the asset exposes.
+        const url = resolveRouteForTheme(entry, theme);
         const isSvg = url.toLowerCase().endsWith(".svg");
+        const maxSide =
+          entry.kind === "wordmark" ? WORDMARK_MAX_SIDE : ICON_MAX_SIDE;
+
+        let dataURL: string;
+        let mimeType: InsertImageArgs["mimeType"];
+        let width: number;
+        let height: number;
 
         if (isSvg) {
-          const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-          const svgString = new TextDecoder("utf-8").decode(bytes);
+          // Fetch the SVG markup and encode it as a utf8 data URL (same shape
+          // the icon picker uses), preserving aspect ratio from the SVG's
+          // intrinsic width/height or viewBox.
+          const res = await fetch(url);
+          if (!res.ok) {
+            throw new Error(`Failed to fetch logo SVG: ${res.status}`);
+          }
+          const svgString = await res.text();
           const { width: svgWidth, height: svgHeight } =
             parseSvgDimensions(svgString);
-          const maxSide = entry.kind === "wordmark" ? 240 : 128;
           const scale = maxSide / Math.max(svgWidth, svgHeight);
-          useEditorStore
-            .getState()
-            .addSvgLayer(svgString, svgWidth * scale, svgHeight * scale);
+          width = svgWidth * scale;
+          height = svgHeight * scale;
+          mimeType = "image/svg+xml";
+          dataURL = `data:image/svg+xml;utf8,${encodeURIComponent(svgString)}`;
         } else {
-          const dataUrl = `data:image/png;base64,${b64}`;
-          const { width, height } = await loadImageDimensions(dataUrl);
-          useEditorStore.getState().addImageLayer(dataUrl, width, height);
+          // Raster fallback (rare for SVGL): embed the PNG/JPEG as a data URL
+          // and read its natural dimensions, scaled to the same max side.
+          dataURL = await fetchRasterAsDataUrl(url);
+          const natural = await loadImageDimensions(dataURL);
+          const scale = maxSide / Math.max(natural.width, natural.height);
+          width = natural.width * scale;
+          height = natural.height * scale;
+          mimeType = dataURL.startsWith("data:image/")
+            ? (dataURL.slice(5, dataURL.indexOf(";")) as typeof mimeType)
+            : "image/png";
         }
-        const id = useEditorStore.getState().activeLayerIds[0];
-        if (id) {
-          const parts = [
-            entry.title,
-            entry.kind === "wordmark" ? "Wordmark" : null,
-            entry.variant === "light" ? "Light" : null,
-            entry.variant === "dark" ? "Dark" : null,
-          ].filter(Boolean);
-          const name = parts.join(" ");
-          useEditorStore.getState().updateLayer(id, { name });
+
+        const inserted = onInsertImage({ dataURL, mimeType, width, height });
+        if (!inserted) {
+          return;
         }
 
         addRecentLogo({
@@ -258,7 +334,7 @@ export function LogoPicker({ open, onOpenChange }: LogoPickerProps) {
         setLoadingKey(null);
       }
     },
-    [onOpenChange]
+    [onInsertImage, onOpenChange, theme]
   );
 
   const renderLogoButton = (entry: DisplayLogo) => {

@@ -2,11 +2,16 @@ import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/ty
 import type {
   AppState,
   BinaryFiles,
+  ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
-import { useEffect, useRef, useState } from "react";
+import { ImageIcon, Shapes } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ExcalidrawEditor } from "@/components/ExcalidrawEditor";
+import { IconPicker } from "@/components/editor/IconPicker";
+import { LogoPicker } from "@/components/editor/LogoPicker";
 import { logger } from "@/lib/logger";
+import { type InsertImageArgs, insertImageIntoScene } from "@/lib/scene-insert";
 import { loadScene, saveScene } from "@/lib/scene-storage";
 import { exportSceneThumbnail } from "@/lib/scene-thumbnail";
 import { useGalleryStore } from "@/stores/use-gallery-store";
@@ -30,6 +35,12 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
   const [initialData, setInitialData] =
     useState<ExcalidrawInitialDataState | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [logoPickerOpen, setLogoPickerOpen] = useState(false);
+
+  // Live imperative API. Held in a ref so the insert helper always sees the
+  // current instance without re-rendering the canvas.
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Hold the latest snapshot so the debounced flush always writes current data.
@@ -126,15 +137,75 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
     }, SAVE_DEBOUNCE_MS);
   };
 
+  // Insert an image asset (icon/logo) into the live scene. Returns false when
+  // the canvas API has not mounted yet so callers can keep the picker open.
+  const handleInsertImage = useCallback((args: InsertImageArgs): boolean => {
+    const api = apiRef.current;
+    if (!api) {
+      logger.warn("[ProjectEditor] Insert requested before API ready");
+      return false;
+    }
+    try {
+      insertImageIntoScene(api, args);
+      return true;
+    } catch (err) {
+      logger.error(
+        { err },
+        "[ProjectEditor] Failed to insert image into scene"
+      );
+      return false;
+    }
+  }, []);
+
   if (!loaded) {
     return null;
   }
 
   return (
-    <ExcalidrawEditor
-      initialData={initialData}
-      onChange={handleChange}
-      theme={theme}
-    />
+    <>
+      <ExcalidrawEditor
+        initialData={initialData}
+        onApiReady={(api) => {
+          apiRef.current = api;
+        }}
+        onChange={handleChange}
+        renderTopRightUI={() => (
+          <div className="flex items-center gap-1">
+            <button
+              aria-label="Insert icon"
+              className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 font-medium text-sm transition-colors hover:bg-muted"
+              onClick={() => setIconPickerOpen(true)}
+              title="Insert icon"
+              type="button"
+            >
+              <Shapes className="size-4" />
+              Icon
+            </button>
+            <button
+              aria-label="Insert logo"
+              className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 font-medium text-sm transition-colors hover:bg-muted"
+              onClick={() => setLogoPickerOpen(true)}
+              title="Insert logo"
+              type="button"
+            >
+              <ImageIcon className="size-4" />
+              Logo
+            </button>
+          </div>
+        )}
+        theme={theme}
+      />
+      <IconPicker
+        onInsertImage={handleInsertImage}
+        onOpenChange={setIconPickerOpen}
+        open={iconPickerOpen}
+      />
+      <LogoPicker
+        onInsertImage={handleInsertImage}
+        onOpenChange={setLogoPickerOpen}
+        open={logoPickerOpen}
+        theme={theme}
+      />
+    </>
   );
 }

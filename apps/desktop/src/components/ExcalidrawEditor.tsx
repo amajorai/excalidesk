@@ -7,6 +7,9 @@ import type {
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
+import type { ComponentProps } from "react";
+
+type RenderTopRightUI = ComponentProps<typeof Excalidraw>["renderTopRightUI"];
 
 export type ExcalidrawSceneChange = (
   elements: readonly OrderedExcalidrawElement[],
@@ -23,6 +26,8 @@ interface ExcalidrawEditorProps {
   onApiReady?: (api: ExcalidrawImperativeAPI) => void;
   /** Theme passthrough for the canvas chrome. */
   theme?: "light" | "dark";
+  /** Custom UI rendered in the canvas top-right corner (launcher buttons). */
+  renderTopRightUI?: RenderTopRightUI;
 }
 
 /**
@@ -34,6 +39,7 @@ export function ExcalidrawEditor({
   onChange,
   onApiReady,
   theme,
+  renderTopRightUI,
 }: ExcalidrawEditorProps) {
   return (
     <div className="flex h-full min-h-0 w-full flex-1">
@@ -41,6 +47,7 @@ export function ExcalidrawEditor({
         excalidrawAPI={onApiReady}
         initialData={initialData ?? undefined}
         onChange={onChange}
+        renderTopRightUI={renderTopRightUI}
         theme={theme}
       />
     </div>

@@ -30,13 +30,36 @@ import {
   getRecentIcons,
   type RecentIcon,
 } from "@/lib/recently-used";
+import type { InsertImageArgs } from "@/lib/scene-insert";
 import * as sounds from "@/lib/sounds";
-import { useEditorStore } from "@/stores/use-editor-store";
+
+const DEFAULT_ICON_SIZE = 64;
 
 interface IconPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelect: (dataUrl: string) => void;
+  /**
+   * Insert the chosen icon as an image into the current Excalidraw scene.
+   * Wired by ProjectEditor to `insertImageIntoScene`. Returns true on success.
+   */
+  onInsertImage: (args: InsertImageArgs) => boolean;
+}
+
+/** Read the natural dimensions of a PNG data URL (falls back to a square). */
+function loadImageSize(
+  src: string
+): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () =>
+      resolve({
+        width: img.naturalWidth || DEFAULT_ICON_SIZE,
+        height: img.naturalHeight || DEFAULT_ICON_SIZE,
+      });
+    img.onerror = () =>
+      resolve({ width: DEFAULT_ICON_SIZE, height: DEFAULT_ICON_SIZE });
+    img.src = src;
+  });
 }
 
 // Stable grid components for VirtuosoGrid (defined outside to prevent remounting)
@@ -68,7 +91,11 @@ const iconGridComponents = {
   Item: IconGridItem,
 };
 
-export function IconPicker({ open, onOpenChange, onSelect }: IconPickerProps) {
+export function IconPicker({
+  open,
+  onOpenChange,
+  onInsertImage,
+}: IconPickerProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [activeTab, setActiveTab] = useState("lucide");
   const [loadingEmoji, setLoadingEmoji] = useState<string | null>(null);
@@ -187,10 +214,17 @@ export function IconPicker({ open, onOpenChange, onSelect }: IconPickerProps) {
         );
       }
 
-      useEditorStore.getState().addSvgLayer(finalSvg, 128, 128);
-      const id = useEditorStore.getState().activeLayerIds[0];
-      if (id) {
-        useEditorStore.getState().updateLayer(id, { name });
+      // Encode the SVG markup as a utf8 data URL (encodeURIComponent keeps the
+      // markup readable and avoids btoa choking on non-Latin1 characters).
+      const dataURL = `data:image/svg+xml;utf8,${encodeURIComponent(finalSvg)}`;
+      const inserted = onInsertImage({
+        dataURL,
+        mimeType: "image/svg+xml",
+        width: DEFAULT_ICON_SIZE,
+        height: DEFAULT_ICON_SIZE,
+      });
+      if (!inserted) {
+        return;
       }
       addRecentIcon({ name, library });
       setRecentIcons(getRecentIcons());
@@ -200,7 +234,32 @@ export function IconPicker({ open, onOpenChange, onSelect }: IconPickerProps) {
     }
   };
 
-  // Handle Fluent Emoji selection - parse APNG and add animated layer
+  // Insert a Fluent Emoji as a static PNG image. Fluent Emoji assets are APNG;
+  // we extract the first rendered frame so the canvas holds a clean PNG that
+  // persists through save/load (animation is flattened to a static frame).
+  const insertFluentPng = useCallback(
+    (
+      dataUrl: string,
+      name: string,
+      folder: string,
+      size: { width: number; height: number }
+    ) => {
+      const inserted = onInsertImage({
+        dataURL: dataUrl,
+        mimeType: "image/png",
+        width: size.width,
+        height: size.height,
+      });
+      if (!inserted) {
+        return;
+      }
+      addRecentIcon({ name, library: "fluent", folder });
+      setRecentIcons(getRecentIcons());
+      onOpenChange(false);
+    },
+    [onInsertImage, onOpenChange]
+  );
+
   const handleFluentSelect = useCallback(
     async (folder: string, name: string) => {
       sounds.select();
@@ -208,48 +267,29 @@ export function IconPicker({ open, onOpenChange, onSelect }: IconPickerProps) {
       try {
         const url = getFluentEmojiUrl(folder, name);
 
-        // Parse the APNG to extract frames
+        // Parse the APNG and take its first frame as a static PNG data URL.
         const parsed = await parseAPNGFromUrl(url);
-
-        if (parsed.isAnimated && parsed.frames.length > 1) {
-          // Add as animated image layer
-          useEditorStore
-            .getState()
-            .addAnimatedImageLayer(
-              parsed.frames,
-              parsed.delays,
-              parsed.width,
-              parsed.height
-            );
-          // Update layer name
-          const id = useEditorStore.getState().activeLayerIds[0];
-          if (id) {
-            useEditorStore.getState().updateLayer(id, { name });
-          }
-        } else {
-          // Static image - use the first frame
-          const dataUrl = parsed.frames[0] || url;
-          onSelect(dataUrl);
+        const dataUrl = parsed.frames[0];
+        if (!dataUrl) {
+          throw new Error("No frame decoded from emoji");
         }
-
-        addRecentIcon({ name, library: "fluent", folder });
-        setRecentIcons(getRecentIcons());
-        onOpenChange(false);
+        insertFluentPng(dataUrl, name, folder, {
+          width: parsed.width || DEFAULT_ICON_SIZE,
+          height: parsed.height || DEFAULT_ICON_SIZE,
+        });
         setLoadingEmoji(null);
       } catch (e) {
         console.error("Error loading emoji", e);
-        // Fallback: try loading as regular image
+        // Fallback: fetch the raw PNG and insert it directly.
         try {
           const url = getFluentEmojiUrl(folder, name);
           const response = await fetch(url);
           const blob = await response.blob();
           const reader = new FileReader();
-          reader.onloadend = () => {
+          reader.onloadend = async () => {
             const dataUrl = reader.result as string;
-            addRecentIcon({ name, library: "fluent", folder });
-            setRecentIcons(getRecentIcons());
-            onSelect(dataUrl);
-            onOpenChange(false);
+            const size = await loadImageSize(dataUrl);
+            insertFluentPng(dataUrl, name, folder, size);
             setLoadingEmoji(null);
           };
           reader.readAsDataURL(blob);
@@ -259,7 +299,7 @@ export function IconPicker({ open, onOpenChange, onSelect }: IconPickerProps) {
         }
       }
     },
-    [onSelect, onOpenChange]
+    [insertFluentPng]
   );
 
   const renderIconButton = (
