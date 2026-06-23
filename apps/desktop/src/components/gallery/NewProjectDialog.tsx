@@ -7,17 +7,7 @@ import {
 } from "@repo/ui/dialog";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
-import {
-  BookOpen,
-  Briefcase,
-  Camera,
-  Crop,
-  Globe,
-  MessageSquare,
-  Monitor,
-  PlayCircle,
-  Smartphone,
-} from "lucide-react";
+import { Crop, FileText, Monitor, Presentation, Square } from "lucide-react";
 import { useState } from "react";
 import * as sounds from "@/lib/sounds";
 import { cn } from "@/lib/utils";
@@ -30,92 +20,44 @@ export interface NewProjectDialogProps {
 
 const PRESETS = [
   {
-    id: "yt-thumbnail",
-    label: "YouTube Thumbnail",
-    width: 1280,
-    height: 720,
-    icon: PlayCircle,
-    description: "16:9 • 1280×720",
-  },
-  {
-    id: "yt-channel-art",
-    label: "YouTube Channel Art",
-    width: 2560,
-    height: 1440,
-    icon: PlayCircle,
-    description: "16:9 • 2560×1440",
-  },
-  {
-    id: "ig-feed",
-    label: "Instagram Feed",
-    width: 1080,
-    height: 1080,
-    icon: Camera,
-    description: "1:1 • 1080×1080",
-  },
-  {
-    id: "ig-story",
-    label: "Story / Reels / TikTok",
-    width: 1080,
-    height: 1920,
-    icon: Smartphone,
-    description: "9:16 • 1080×1920",
-  },
-  {
-    id: "twitter",
-    label: "Twitter / X Post",
-    width: 1200,
-    height: 675,
-    icon: MessageSquare,
-    description: "16:9 • 1200×675",
-  },
-  {
-    id: "linkedin",
-    label: "LinkedIn Post",
-    width: 1200,
-    height: 627,
-    icon: Briefcase,
-    description: "~16:9 • 1200×627",
-  },
-  {
-    id: "facebook",
-    label: "Facebook Post",
-    width: 1200,
-    height: 630,
-    icon: Globe,
-    description: "~16:9 • 1200×630",
-  },
-  {
-    id: "pinterest",
-    label: "Pinterest Pin",
-    width: 1000,
-    height: 1500,
-    icon: BookOpen,
-    description: "2:3 • 1000×1500",
-  },
-  {
-    id: "presentation",
-    label: "Presentation",
+    id: "whiteboard",
+    label: "Whiteboard",
     width: 1920,
     height: 1080,
     icon: Monitor,
     description: "16:9 • 1920×1080",
   },
   {
-    id: "4k",
-    label: "4K / Wallpaper",
-    width: 3840,
-    height: 2160,
-    icon: Monitor,
-    description: "16:9 • 3840×2160",
+    id: "square",
+    label: "Square",
+    width: 1080,
+    height: 1080,
+    icon: Square,
+    description: "1:1 • 1080×1080",
   },
   {
-    id: "ig-portrait",
-    label: "Instagram Portrait",
-    width: 1080,
-    height: 1350,
-    icon: Camera,
-    description: "4:5 • 1080×1350",
+    id: "slide",
+    label: "Presentation",
+    width: 1280,
+    height: 720,
+    icon: Presentation,
+    description: "16:9 • 1280×720",
+  },
+  {
+    id: "a4-portrait",
+    label: "A4 Portrait",
+    width: 1240,
+    height: 1754,
+    icon: FileText,
+    description: "A4 • 1240×1754",
+  },
+  {
+    id: "a4-landscape",
+    label: "A4 Landscape",
+    width: 1754,
+    height: 1240,
+    icon: FileText,
+    description: "A4 • 1754×1240",
   },
 ];
 
@@ -169,7 +111,7 @@ export function NewProjectDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Create New Project</DialogTitle>
+          <DialogTitle>New Drawing</DialogTitle>
         </DialogHeader>
 
         <div className="grid gap-6 py-4">
@@ -258,7 +200,7 @@ export function NewProjectDialog({
 
           <div className="flex justify-end pt-2">
             <Button onClick={handleCreate} size="lg">
-              Create Project
+              Create
             </Button>
           </div>
         </div>
