@@ -69,14 +69,6 @@ async function fetchAllReleases(): Promise<GitHubRelease[]> {
   return cachedReleases;
 }
 
-/**
- * Stable releases only — used by the license entitlement and version-gate
- * checks, which must never consider pre-releases.
- */
-export async function fetchReleases(): Promise<GitHubRelease[]> {
-  return (await fetchAllReleases()).filter((r) => !r.prerelease);
-}
-
 interface ParsedSemver {
   major: number;
   minor: number;
@@ -142,43 +134,17 @@ export function semverGt(a: string, b: string): boolean {
 }
 
 /**
- * Returns the latest stable release version whose publish date is on or before
- * `updatesUntil`. Returns null if no releases fall within the window.
- */
-export async function getMaxEntitledVersion(
-  updatesUntil: Date
-): Promise<string | null> {
-  const releases = await fetchReleases();
-  let best: string | null = null;
-  for (const release of releases) {
-    if (new Date(release.published_at) <= updatesUntil) {
-      const version = normaliseTag(release.tag_name);
-      if (!best || semverGt(version, best)) best = version;
-    }
-  }
-  return best;
-}
-
-/**
  * Newest release for the requested channel. When `includePrerelease` is false
- * only stable releases are considered. When `updatesUntil` is provided, releases
- * published after it are excluded so the license entitlement window is honoured
- * even for beta opt-ins.
+ * only stable releases are considered. Used by the in-app update check, which
+ * simply offers the newest available build for the user's channel.
  */
 export async function getLatestRelease(opts: {
   includePrerelease: boolean;
-  updatesUntil?: Date | null;
 }): Promise<GitHubRelease | null> {
   const releases = await fetchAllReleases();
   let best: GitHubRelease | null = null;
   for (const release of releases) {
     if (!opts.includePrerelease && release.prerelease) continue;
-    if (
-      opts.updatesUntil &&
-      new Date(release.published_at) > opts.updatesUntil
-    ) {
-      continue;
-    }
     if (
       !best ||
       semverGt(normaliseTag(release.tag_name), normaliseTag(best.tag_name))
@@ -187,20 +153,4 @@ export async function getLatestRelease(opts: {
     }
   }
   return best;
-}
-
-/**
- * Returns true if `current` was released after the `updatesUntil` window,
- * meaning the user is running a version they are not entitled to. Stable
- * channel only — beta builds are never gated by this check.
- */
-export async function isVersionOutsideEntitlement(
-  currentVersion: string,
-  updatesUntil: Date
-): Promise<boolean> {
-  const releases = await fetchReleases();
-  const normalised = normaliseTag(currentVersion);
-  const match = releases.find((r) => normaliseTag(r.tag_name) === normalised);
-  if (!match) return false; // can't determine — don't block
-  return new Date(match.published_at) > updatesUntil;
 }

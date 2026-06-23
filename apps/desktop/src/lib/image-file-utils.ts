@@ -55,6 +55,23 @@ export function getFileNameFromPath(filePath: string): string {
 }
 
 /**
+ * Load an image data URL into an offscreen `Image` to read its natural pixel
+ * dimensions. Resolves to `{ width: 0, height: 0 }` on error or for assets with
+ * no intrinsic size (e.g. some SVGs) so callers can apply their own fallback.
+ */
+export function getImageNaturalSize(
+  dataUrl: string
+): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () =>
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => resolve({ width: 0, height: 0 });
+    img.src = dataUrl;
+  });
+}
+
+/**
  * Load image files dropped via HTML drag-and-drop as data URLs.
  * Returns an array of objects with dataUrl and fileName.
  */

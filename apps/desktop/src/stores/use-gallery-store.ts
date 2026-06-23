@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { getDb } from "@/lib/db";
+import { getImageNaturalSize } from "@/lib/image-file-utils";
 import { logger } from "@/lib/logger";
+import { buildSceneFromImage } from "@/lib/scene-from-image";
+import { saveScene } from "@/lib/scene-storage";
 import {
   loadFullImage,
   loadLayerData,
@@ -60,7 +63,12 @@ interface GalleryState {
   // Actions
   setSortField: (field: SortField) => void;
   setSortOrder: (order: SortOrder) => void;
-  addThumbnail: (dataUrl: string, name?: string) => Promise<string>;
+  /**
+   * Import an image as a NEW scene-backed project: creates the row, writes a
+   * scene containing the image as an Excalidraw image element, and seeds the
+   * gallery tile preview. Returns the new project id so callers can open it.
+   */
+  addImageProject: (dataUrl: string, name?: string) => Promise<string>;
   createProject: (
     name: string,
     canvasWidth?: number,
@@ -120,44 +128,6 @@ export const useGalleryStore = create<GalleryState>()((set, get) => ({
   setSortField: (field) => set({ sortField: field }),
   setSortOrder: (order) => set({ sortOrder: order }),
 
-  addThumbnail: async (dataUrl, name) => {
-    const now = Date.now();
-    const id = crypto.randomUUID();
-    const itemName = name || `Thumbnail ${get().thumbnails.length + 1}`;
-
-    logger.info({ itemName }, "[Gallery] Adding thumbnail");
-
-    // Save image files (full + preview)
-    const { previewUrl } = await saveThumbnail(id, dataUrl);
-
-    const newItem: ThumbnailItem = {
-      id,
-      name: itemName,
-      createdAt: now,
-      updatedAt: now,
-      previewUrl, // Include preview for immediate display
-    };
-
-    set((state) => ({
-      thumbnails: [newItem, ...state.thumbnails],
-      previewCache: new Map(state.previewCache).set(id, previewUrl),
-    }));
-
-    try {
-      const database = await getDb();
-      await database.execute(
-        "INSERT INTO thumbnails (id, name, createdAt, updatedAt) VALUES ($1, $2, $3, $4)",
-        [id, itemName, now, now]
-      );
-      logger.info({ thumbnailId: id }, "[Gallery] Thumbnail saved");
-    } catch (error) {
-      logger.error({ err: error }, "[Gallery] Failed to save thumbnail");
-      set({ dbError: String(error) });
-    }
-
-    return id;
-  },
-
   createProject: async (name, canvasWidth, canvasHeight) => {
     const now = Date.now();
     const id = crypto.randomUUID();
@@ -191,6 +161,41 @@ export const useGalleryStore = create<GalleryState>()((set, get) => ({
     } catch (error) {
       logger.error({ err: error }, "[Gallery] Failed to create project");
       set({ dbError: String(error) });
+    }
+
+    return id;
+  },
+
+  addImageProject: async (dataUrl, name) => {
+    const { width, height } = await getImageNaturalSize(dataUrl);
+    const scene = buildSceneFromImage(dataUrl, width, height);
+
+    // Create the gallery row (canvas size mirrors the image so the editor opens
+    // framed to it). createProject seeds the thumbnails state + DB row.
+    const id = await get().createProject(
+      name ?? "Image",
+      width > 0 ? width : undefined,
+      height > 0 ? height : undefined
+    );
+
+    // Write the scene so opening the editor renders the image immediately.
+    await saveScene(id, scene.elements, scene.appState, scene.files);
+
+    // Seed the gallery tile preview from the image itself (createProject leaves
+    // a placeholder; without this the tile would stay blank until first edit).
+    try {
+      const { previewUrl } = await saveThumbnail(id, dataUrl);
+      set((state) => ({
+        thumbnails: state.thumbnails.map((t) =>
+          t.id === id ? { ...t, previewUrl } : t
+        ),
+        previewCache: new Map(state.previewCache).set(id, previewUrl),
+      }));
+    } catch (error) {
+      logger.error(
+        { err: error, projectId: id },
+        "[Gallery] Failed to seed preview for imported image"
+      );
     }
 
     return id;

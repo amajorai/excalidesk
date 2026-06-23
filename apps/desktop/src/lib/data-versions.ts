@@ -43,8 +43,4 @@ export const APP_DATA_DIRS = [
  * Rust regenerates fresh sidecars on the next launch. (The legacy
  * `embeddings.db` surface is gone and is no longer bundled.)
  */
-export const APP_DATA_FILES = [
-  "gallery.db",
-  "settings.json",
-  "license.json",
-] as const;
+export const APP_DATA_FILES = ["gallery.db", "settings.json"] as const;

@@ -16,6 +16,8 @@ import { useGalleryStore } from "@/stores/use-gallery-store";
 interface AddMenuProps {
   onNewProjectClick: () => void;
   onNewFolderClick?: () => void;
+  /** Called with the new project id after an image is imported as a scene. */
+  onImageImported?: (projectId: string) => void;
   /** Content rendered inside the trigger button (replaces default Plus icon). */
   triggerContent?: React.ReactNode;
   triggerClassName?: string;
@@ -25,21 +27,26 @@ interface AddMenuProps {
 export function AddMenu({
   onNewProjectClick,
   onNewFolderClick,
+  onImageImported,
   triggerContent,
   triggerClassName,
   className,
 }: AddMenuProps) {
   const [open, setOpen] = useState(false);
-  const addThumbnail = useGalleryStore((s) => s.addThumbnail);
+  const addImageProject = useGalleryStore((s) => s.addImageProject);
 
   const handleAddImage = useCallback(async () => {
     sounds.click();
     setOpen(false);
     const images = await openAndLoadImages();
+    let lastId: string | null = null;
     for (const { dataUrl, fileName } of images) {
-      addThumbnail(dataUrl, fileName);
+      lastId = await addImageProject(dataUrl, fileName);
     }
-  }, [addThumbnail]);
+    if (lastId) {
+      onImageImported?.(lastId);
+    }
+  }, [addImageProject, onImageImported]);
 
   const handleNewProject = useCallback(() => {
     sounds.click();

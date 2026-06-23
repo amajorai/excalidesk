@@ -107,7 +107,7 @@ export function Gallery({
   >(null);
   const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null);
 
-  const addThumbnail = useGalleryStore((s) => s.addThumbnail);
+  const addImageProject = useGalleryStore((s) => s.addImageProject);
   const deleteThumbnail = useGalleryStore((s) => s.deleteThumbnail);
   const archiveThumbnail = useGalleryStore((s) => s.archiveThumbnail);
   const archiveThumbnailsBatch = useGalleryStore(
@@ -248,10 +248,21 @@ export function Gallery({
 
   const handleAddImage = useCallback(async () => {
     const images = await openAndLoadImages();
+    let lastId: string | null = null;
     for (const { dataUrl, fileName } of images) {
-      addThumbnail(dataUrl, fileName);
+      lastId = await addImageProject(dataUrl, fileName);
     }
-  }, [addThumbnail]);
+    // Open the imported image in the editor (single-import UX). For a multi
+    // import we open the most recently created project.
+    if (lastId) {
+      const created = useGalleryStore
+        .getState()
+        .thumbnails.find((t) => t.id === lastId);
+      if (created) {
+        onThumbnailClick(created);
+      }
+    }
+  }, [addImageProject, onThumbnailClick]);
 
   const handleFileDrop = useCallback(
     async (e: React.DragEvent) => {
@@ -261,7 +272,7 @@ export function Gallery({
       if (!e.dataTransfer.files.length) return;
       const images = await loadDroppedImageFiles(e.dataTransfer.files);
       for (const { dataUrl, fileName } of images) {
-        await addThumbnail(dataUrl, fileName);
+        await addImageProject(dataUrl, fileName);
       }
       if (images.length > 0) {
         sileo.success({
@@ -269,7 +280,7 @@ export function Gallery({
         });
       }
     },
-    [addThumbnail]
+    [addImageProject]
   );
 
   const handleRename = useCallback((thumbnail: ThumbnailItem) => {
@@ -783,6 +794,14 @@ export function Gallery({
                   <EmptyState
                     action={
                       <AddMenu
+                        onImageImported={(id) => {
+                          const created = useGalleryStore
+                            .getState()
+                            .thumbnails.find((t) => t.id === id);
+                          if (created) {
+                            onThumbnailClick(created);
+                          }
+                        }}
                         onNewFolderClick={onNewFolderClick}
                         onNewProjectClick={onNewProjectClick}
                         triggerClassName="gap-2"
