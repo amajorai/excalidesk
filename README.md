@@ -82,11 +82,11 @@ Excalidesk is built on [Excalidraw](https://github.com/excalidraw/excalidraw), w
 
 ## License
 
-Copyright (C) 2026 Jia Wei Ng.
+Copyright (c) 2026 Jia Wei Ng.
 
-Excalidesk is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). See the [LICENSE](LICENSE) file for the full text.
+Excalidesk is licensed under the [MIT License](LICENSE). See the [LICENSE](LICENSE) file for the full text.
 
-The bundled [Excalidraw](https://github.com/excalidraw/excalidraw) canvas remains under its own MIT license; see [Credits](#credits).
+The bundled [Excalidraw](https://github.com/excalidraw/excalidraw) canvas is also MIT-licensed; see [Credits](#credits).
 
 ## Star History
 
