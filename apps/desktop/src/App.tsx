@@ -285,6 +285,14 @@ export default function App() {
                   <BottomToolbar
                     onArchiveClick={() => openPageTab("archive")}
                     onExportSelected={handleExportSelected}
+                    onImageImported={(id) => {
+                      const created = useGalleryStore
+                        .getState()
+                        .thumbnails.find((t) => t.id === id);
+                      if (created) {
+                        handleEditThumbnail(created);
+                      }
+                    }}
                     onNewFolderClick={() => setNewFolderOpen(true)}
                     onNewProjectClick={() => setNewProjectOpen(true)}
                     onSettingsClick={() => openPageTab("settings")}

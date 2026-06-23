@@ -5,11 +5,12 @@ import type {
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
-import { ImageIcon, Shapes } from "lucide-react";
+import { History, ImageIcon, Shapes } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExcalidrawEditor } from "@/components/ExcalidrawEditor";
 import { IconPicker } from "@/components/editor/IconPicker";
 import { LogoPicker } from "@/components/editor/LogoPicker";
+import { RevisionsPanel } from "@/components/editor/RevisionsPanel";
 import { logger } from "@/lib/logger";
 import {
   deleteRecovery,
@@ -52,6 +53,7 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
   const [loaded, setLoaded] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [logoPickerOpen, setLogoPickerOpen] = useState(false);
+  const [revisionsPanelOpen, setRevisionsPanelOpen] = useState(false);
 
   // Live imperative API. Held in a ref so the insert helper always sees the
   // current instance without re-rendering the canvas.
@@ -257,18 +259,6 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
     [projectId]
   );
 
-  // Expose the restore handler on the window so a future revisions-browser UI
-  // (or a test harness) can trigger it without threading a prop through every
-  // tab. Keyed by projectId so multiple open tabs don't collide.
-  useEffect(() => {
-    const w = window as unknown as Record<string, unknown>;
-    const key = `__restoreRevision_${projectId}`;
-    w[key] = handleRestoreRevision;
-    return () => {
-      delete w[key];
-    };
-  }, [projectId, handleRestoreRevision]);
-
   if (!loaded) {
     return null;
   }
@@ -303,6 +293,16 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
               <ImageIcon className="size-4" />
               Logo
             </button>
+            <button
+              aria-label="Revision history"
+              className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 font-medium text-sm transition-colors hover:bg-muted"
+              onClick={() => setRevisionsPanelOpen(true)}
+              title="Revision history"
+              type="button"
+            >
+              <History className="size-4" />
+              History
+            </button>
           </div>
         )}
         theme={theme}
@@ -317,6 +317,12 @@ export function ProjectEditor({ projectId, theme }: ProjectEditorProps) {
         onOpenChange={setLogoPickerOpen}
         open={logoPickerOpen}
         theme={theme}
+      />
+      <RevisionsPanel
+        onOpenChange={setRevisionsPanelOpen}
+        onRestore={handleRestoreRevision}
+        open={revisionsPanelOpen}
+        projectId={projectId}
       />
     </>
   );

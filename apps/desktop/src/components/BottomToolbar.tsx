@@ -37,6 +37,8 @@ interface BottomToolbarProps {
   onNewFolderClick: () => void;
   onExportSelected?: () => void;
   onArchiveClick?: () => void;
+  /** Called with the new project id after an image is imported as a scene. */
+  onImageImported?: (projectId: string) => void;
 }
 
 export function BottomToolbar({
@@ -48,6 +50,7 @@ export function BottomToolbar({
   onNewFolderClick,
   onExportSelected,
   onArchiveClick,
+  onImageImported,
 }: BottomToolbarProps) {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -394,6 +397,7 @@ export function BottomToolbar({
               <TooltipContent>Settings</TooltipContent>
             </Tooltip>
             <AddMenu
+              onImageImported={onImageImported}
               onNewFolderClick={onNewFolderClick}
               onNewProjectClick={onNewProjectClick}
             />
