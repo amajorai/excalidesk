@@ -1,6 +1,6 @@
 [package]
 name = "excalidesk"
-version = "1.5.3"
+version = "0.0.1"
 description = "Open-source Excalidraw desktop app"
 authors = ["you"]
 edition = "2021"

@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "excalidesk"
-version = "1.5.3"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",

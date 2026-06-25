@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Excalidesk",
-  "version": "1.5.3",
+  "version": "0.0.1",
   "identifier": "com.excalidesk.desktop",
   "mainBinaryName": "excalidesk",
   "build": {
